@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win",
-    "predist": "node -e \"const p=require('ffmpeg-static');if(!require('fs').existsSync(p)){console.error('ffmpeg-static のバイナリがありません。app で: node node_modules/ffmpeg-static/install.js');process.exit(1)}\""
+    "predist": "node -e \"const p=require('ffmpeg-static');if(!require('fs').existsSync(p)){console.error('ffmpeg-static のバイナリがありません。app で: node node_modules/ffmpeg-static/install.js');process.exit(1)}\" && node check-tools.js"
   },
   "devDependencies": {
     "electron": "^38.8.6",
@@ -39,6 +39,7 @@
           "slide.js",
           "gapfill.js",
           "traj.js",
+          "camrefine.js",
           "flash.js",
           "dupfix.js",
           "highlight-node.js",
