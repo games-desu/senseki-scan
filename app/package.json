@@ -38,6 +38,7 @@
           "shotcolor.js",
           "slide.js",
           "gapfill.js",
+          "seqfix.js",
           "traj.js",
           "camrefine.js",
           "flash.js",

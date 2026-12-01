@@ -13,6 +13,7 @@ const FarBall = require('./farball.js');
 const ShotColor = require('./shotcolor.js');
 const Slide = require('./slide.js');
 const GapFill = require('./gapfill.js');
+const SeqFix = require('./seqfix.js');
 const Flash = require('./flash.js');
 const DupFix = require('./dupfix.js');
 const CamRefine = require('./camrefine.js');
@@ -286,6 +287,7 @@ async function analyze(opts) {
   const flashSlice = rally && opts.trail && !notFhd ? await Flash.readSlice({ video, rally, ffmpeg: ShotColor.findFfmpeg() }) : null;
   if (rally) Slide.apply(rally);   // 2026-09-30: shotcolor の後にスライドの種別（tools/slide.js）
   if (rally && process.env.GAPFILL !== '0') GapFill.apply(rally, trailRuns);   // 2026-11-06: 相手→相手の穴に色つき run の切れ目を足す（tools/gapfill.js・rally-refuse も同じ順序）
+  if (rally && process.env.SEQ2 !== '0') SeqFix.apply(rally, SeqFix.SEQ2_DEFAULT);   // 2026-11-30: 相手のトレイルの打を、見え始めた位置の分だけ前にずらす（tools/seqfix.js の決まり 2・D2=3・CAP=0.4・既定は入・SEQ2=0 で切・rally-refuse も同じ順序）
   // 2026-11-17: 軌道当てはめ（tools/traj.js）。打ごとに traj（打点の XYZ・着弾・ネット上の高さ）を足す。既定は切（TRAJ=1 で有効）。録画をフル解像度でもう 1 回読むので遅い
   let traj = null;
   if (rally && rally.length && opts.trail && process.env.TRAJ === '1' && !notFhd && cams.length > 1) traj = await Traj.apply({ video, rally, cams: cams.map(c => ({ t: c.t, c0: c.cam.c0, c1: c.cam.c1, Xc: c.cam.Xc })), trailLog, markers });
