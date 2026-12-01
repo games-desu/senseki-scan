@@ -328,6 +328,19 @@ $('bCsv').onclick = async () => {
   if (r.ok) setStatus(`${n} 打を書き出しました`);
 };
 
+// ---- SENSEKI FEVER 用の送信ファイル（JSON・全ポイント。打が 0 本のポイントも入る）----
+$('bFever').onclick = async () => {
+  await flushSave();
+  const up = RS.toUpload(S);
+  const nPts = up.matches.reduce((a, m) => a + m.points.length, 0);
+  if (!nPts) { setStatus('書き出すポイントがありません', true); return; }
+  if (!API.saveJson) { setStatus('この画面では書き出せません', true); return; }
+  // ファイル名に録画の名前は使わない（中身と同じく、録画の名前を外へ出さない）
+  const day = (up.matches.find(m => m.playedAt)?.playedAt || '').slice(0, 10).replace(/-/g, '') || 'rally';
+  const r = await API.saveJson(`senseki_rally_${day}_${up.video.key.slice(0, 6)}.json`, JSON.stringify(up));
+  if (r.ok) setStatus(`${up.matches.length} 試合・${nPts} ポイントを SENSEKI FEVER 用に書き出しました`);
+};
+
 // ---- キー操作 ----
 document.addEventListener('keydown', e => {
   if (!P || e.target.matches?.('input[type=text], select')) return;

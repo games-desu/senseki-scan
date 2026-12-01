@@ -127,6 +127,51 @@
     return rows.join('\r\n') + '\r\n';
   }
 
+  // ---- SENSEKI FEVER 向けの送信用 JSON（試合 > ポイント > 打）----
+  // CSV（1打1行）と違い、打が 0 本のポイントも載る（得点率の集計はポイントが土台なので欠かせない）。
+  // 録画のパスとファイル名は入れない（パスには Windows のユーザー名が入りうる）。代わりに video.key（名前|サイズ|長さ のハッシュ）で
+  // 同じ録画の出し直しを見分ける。着弾（land）は精度が低いので入れない。det は入れず、検出時の打数 nDet だけ。
+  //   { v:1, kind:'senseki-rally-upload', engine:{variant,at}, video:{key,fps,w,h,duration}, exportedAt,
+  //     matches:[{ no, playedAt, points:[{ idx, t0, t1, before, after, winner, final, done, nDet,
+  //       shots:[[dt, side, cls, flags]], det?:[[dt, side, cls, flags]] }] }] }      det は確認済み(done)のポイントだけ      dt = t0 からの秒（小数2桁）・side = 'm'|'o'・flags = bit0 serve / bit1 手直し済み
+  const UPLOAD_KIND = 'senseki-rally-upload';
+  // FNV-1a（32bit）を種を変えて 2 本 → 16 進 16 桁。識別用で、暗号の強さは要らない（ブラウザと Node で同じ値になる同期の実装）
+  function hash16(str) {
+    let a = 0x811c9dc5, b = 0x01000193 ^ 0x9e3779b9;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      a = Math.imul(a ^ c, 0x01000193) >>> 0;
+      b = Math.imul(b ^ c ^ (i & 0xff), 0x85ebca6b) >>> 0;
+    }
+    return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+  }
+  const r2 = x => Math.round(x * 100) / 100;
+  function videoKey(video) { return hash16([video.name || '', video.size || 0, video.duration != null ? r1(video.duration) : ''].join('|')); }
+  function toUpload(store) {
+    const v = store.video || {};
+    return {
+      v: 1, kind: UPLOAD_KIND,
+      engine: { variant: store.engine?.variant || null, at: store.engine?.at || null },
+      video: { key: videoKey(v), fps: v.fps || null, w: v.w || null, h: v.h || null, duration: v.duration != null ? r1(v.duration) : null },
+      exportedAt: new Date().toISOString(),
+      matches: store.matches.map(m => ({
+        no: m.no, playedAt: m.playedAt || '',
+        points: m.points.map(p => {
+          const row = s => [r2(s.t - p.t0), s.side === 'me' ? 'm' : 'o', s.cls || 'unknown', (s.serve ? 1 : 0) | (s.e ? 2 : 0)];
+          const o = {
+            idx: p.idx, t0: r2(p.t0), t1: r2(p.t1), before: p.before || '', after: p.after || '',
+            winner: p.winner || null, final: p.final ? 1 : 0, done: p.done ? 1 : 0, nDet: (p.det || []).length,
+            shots: p.shots.map(row),
+          };
+          // 確認済みのポイントだけ、解析が出したままの打（det）も付ける。取り込み側が手直し後の shots と突き合わせて
+          // 検出の当たり・余分・球種一致を数えるため（数えたら det は捨てる想定。未確認のポイントは shots が det の写しなので付けない）
+          if (p.done && p.det) o.det = p.det.map(row);
+          return o;
+        }),
+      })),
+    };
+  }
+
   // ---- 調整用GT（tools/rally-bench2.js が読む gt-edit 形式）----
   // 確認済みのポイントだけ。idx は pts.json の並び（= 解析結果 p<idx>.json の番号）
   function toGt(store) {
@@ -150,5 +195,5 @@
     return { pts, done, shots, flagged };
   }
 
-  return { CLS, fromAnalysis, shotFromAnalysis, startFromName, fmtDT, flags, nearestDet, CSV_HEADERS, toCsv, toGt, counts };
+  return { CLS, fromAnalysis, shotFromAnalysis, startFromName, fmtDT, flags, nearestDet, CSV_HEADERS, toCsv, UPLOAD_KIND, videoKey, toUpload, toGt, counts };
 });

@@ -27,7 +27,7 @@ const MAIN_EN = {
   '更新のダウンロードに失敗しました': 'Failed to download the update',
   'v{0} のダウンロードが完了しました': 'v{0} has been downloaded',
   '再起動して更新': 'Restart and update', 'アプリ終了時に適用': 'Apply when the app closes',
-  'CSVを保存': 'Save CSV', 'ラリー解析の保存ファイル': 'Rally analysis file', '録画ファイル': 'Recording', 'ラリー解析': 'Rally analysis', 'レポートを保存': 'Save report', 'テキスト': 'Text', 'ハイライトの保存先フォルダ': 'Folder for highlight videos',
+  'CSVを保存': 'Save CSV', 'SENSEKI FEVER 用のファイルを保存': 'Save file for SENSEKI FEVER', 'ラリー解析の保存ファイル': 'Rally analysis file', '録画ファイル': 'Recording', 'ラリー解析': 'Rally analysis', 'レポートを保存': 'Save report', 'テキスト': 'Text', 'ハイライトの保存先フォルダ': 'Folder for highlight videos',
   'ほかの録画を解析中です': 'Another recording is being analyzed', '録画ファイルが見つかりません': 'Recording not found', '解析が途中で止まりました': 'The analysis stopped unexpectedly',
 };
 const tm = (key, ...args) => (lang() === 'en' && MAIN_EN[key] != null ? MAIN_EN[key] : key).replace(/\{(\d+)\}/g, (m, i) => args[i] === undefined ? m : String(args[i]));
@@ -189,6 +189,17 @@ ipcMain.handle('save-user-data', async (ev, key, data) => {
   fs.writeFileSync(p, JSON.stringify(data));
   if (key === 'settings') LANG = null; // 言語の切替を次のダイアログから反映
   return { ok: true, path: p };
+});
+
+ipcMain.handle('save-json', async (ev, defaultName, content) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(ev.sender) || win, {
+    title: tm('SENSEKI FEVER 用のファイルを保存'),
+    defaultPath: defaultName,
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (canceled || !filePath) return { ok: false };
+  fs.writeFileSync(filePath, content, 'utf8');
+  return { ok: true, path: filePath };
 });
 
 ipcMain.handle('save-csv', async (ev, defaultName, content) => {
