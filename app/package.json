@@ -39,6 +39,7 @@
           "slide.js",
           "gapfill.js",
           "seqfix.js",
+          "servefill.js",
           "traj.js",
           "camrefine.js",
           "flash.js",

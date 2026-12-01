@@ -13,6 +13,7 @@ const ShotColor = require('./shotcolor.js');
 const Slide = require('./slide.js');
 const GapFill = require('./gapfill.js');
 const SeqFix = require('./seqfix.js');
+const ServeFill = require('./servefill.js');
 const Flash = require('./flash.js');
 const DupFix = require('./dupfix.js');
 
@@ -64,6 +65,7 @@ async function refuse(file, mods, opts = {}) {
   Slide.apply(r.rally);   // 2026-09-30: shotcolor の後にスライドの種別（tools/slide.js・rally-node と同じ順序）
   if (process.env.GAPFILL !== '0') GapFill.apply(r.rally, r.trailRuns);   // 2026-11-06: 相手→相手の穴に色つき run の切れ目を足す（tools/gapfill.js・rally-node と同じ順序）
   if (process.env.SEQ2 !== '0') SeqFix.apply(r.rally, SeqFix.SEQ2_DEFAULT);   // 2026-11-30: SEQ2（tools/seqfix.js の決まり 2・rally-node と同じ順序）
+  r.serveFill = process.env.SERVEFILL !== '0' ? ServeFill.apply(r.rally, { cams: r.cams, t0: r.t0 }) : null;   // 2026-12-01: 最初のサーブの補完（tools/servefill.js・rally-node と同じ順序）
   fs.writeFileSync(file, JSON.stringify(r, null, 1));
   // 読まなかったとき（FHD 60fps 以外・動画なし）は skipped と印を付けた打点の数 n を返す（2026-09-24 exp-int3f・レビューの note: 以前は「shotcolor 0/0」と出ていた）
   return { before, after, sc: sc ? { changed: sc.changed, n: sc.skipped ? sc.n : sc.log.length, ms: sc.ms, log: sc.log, skipped: sc.skipped } : null };
