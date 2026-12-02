@@ -1,0 +1,6 @@
+- レート画面の「レート後」が読めず、次の試合のレート前から値を補ったとき、証拠画像も次の試合のレート前の画面を出すようにしました（これまでは読めなかったときの関係ない画面が出ていました）
+- そのときは入力欄に「[次試合のレート前から補完]」と表示します
+- 読み取れる値・CSVの中身は変わっていません
+- When "Rating after" could not be read and was filled from the next match's "Rating before", the evidence image now shows that next-match screen (previously it showed the unreadable, unrelated frame)
+- The field is labeled "[filled from next match's before]" in that case
+- Read values and the CSV contents are unchanged
