@@ -1836,6 +1836,11 @@ async function analyze() {
         (!prev.result || (prev.result === 'win') === (readBefore > prev.ratingBefore))) {
       prev.ratingAfter = readBefore; (prev.auto ??= {}).ratingAfter = true;
       prev.ratingSuspect = false;
+      // 証拠画像も値の出どころに合わせる。前試合の「変動後」の切り出しは読めなかった画面
+      // （別シーンのフレームが写ることもある）なので、値を読んだ次試合の「変動前」に差し替え、
+      // ラベルでも補完元を示す（2026-12-02 ゆたろーさん報告: 画像は別アニメなのに値だけ正しかった）
+      if (cur.crops && cur.crops.ratingBefore) prev.crops.ratingAfter = cur.crops.ratingBefore;
+      prev._afterFromNext = true;
       log(t('m{0}: レート後を次試合のbefore({1})で補完', prev.n, readBefore));
     }
     if (prev.ratingAfter == null) continue;
@@ -1918,7 +1923,8 @@ function snapshotOrig(m) {
 function field(m, key, label, value, opts = {}) {
   const cls = (m.edited && m.edited[key] ? ' edited' : (m.flags[key] ? ' flag' : '')) + (opts.cls ? ' ' + opts.cls : '');
   const id = `f_${m.n}_${key}`;
-  const auto = m.auto && m.auto[key] ? `<span class="autofix">${t('[自動補正]')}</span>`
+  const auto = key === 'ratingAfter' && m._afterFromNext ? `<span class="autofix">${t('[次試合のレート前から補完]')}</span>`
+    : m.auto && m.auto[key] ? `<span class="autofix">${t('[自動補正]')}</span>`
     : m.autoName && m.autoName[key] ? `<span class="autofix">${t('[自動入力]')}</span>` : '';
   const cropList = opts.crops ? opts.crops.filter(Boolean) : (opts.crop ? [opts.crop] : []);
   const imgS = cropList.map(c => `<img class="${opts.crops ? 'fieldcrop' : 'namecrop'}" src="${c}" data-zoom>`).join('');
@@ -2084,7 +2090,7 @@ function matchCard(m) {
         ${evi(t('対戦カード（コート/キャラ/名前）'), m.crops.vsFrame)}${(m.connCrops || []).map(c => evi(t('回線 {0}', c.level), c.img, 'small')).join('')}
         ${evi(t('最終スコア'), m.crops.winnerPanel, 'small')}
         ${evi(t('レート変動前'), m.crops.ratingBefore)}
-        ${evi(t('レート変動後'), m.crops.ratingAfter)}
+        ${evi(m._afterFromNext ? t('レート変動後（次試合のレート前）') : t('レート変動後'), m.crops.ratingAfter)}
         ${rkSides(m).map(([side, lab]) => racketCrops(m, side).map((c, i) => evi(c.unknown ? t('発動バナー(帰属不明)') : t('ラケット発動 ({0})', lab + (i ? t('・種類{0}', i + 1) : '')), c.crop)).join('')).join('')}
       </div>
       <div class="grid">
