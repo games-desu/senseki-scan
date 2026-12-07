@@ -4,96 +4,127 @@
 <meta charset="UTF-8">
 <title>SENSEKI SCAN — 試合レポート</title>
 <style>
-  :root { --bg:#0f1613; --panel:#17211c; --border:#2a3a32; --text:#e4ede8; --sub:#8fa89b; --accent:#2ecc71; --accent-dark:#1f9d4d; --track:#101a15; --warn:#e74c3c; }
+  /* 書体と配色は本体（index.html）と共通。ラリー解析は未リリースで形が動いているので、
+     ここで寄せるのは変数・書体・ボタン・ヘッダーだけ（コート図・球種の色・グラフは別の回で設計する） */
+  @font-face { font-family:"BIZ UDPGothic"; src:url("../assets/fonts/BIZUDPGothic-Regular.ttf") format("truetype"); font-weight:400; font-display:block; }
+  @font-face { font-family:"BIZ UDPGothic"; src:url("../assets/fonts/BIZUDPGothic-Bold.ttf") format("truetype"); font-weight:700; font-display:block; }
+  @font-face { font-family:"Archivo"; src:url("../assets/fonts/Archivo-Variable.ttf") format("truetype"); font-weight:100 900; font-stretch:62% 125%; font-display:block; }
+  :root {
+    --ground:#0F3D2E; --inset:#0A2C21; --raise:#16503D; --slot:#061D15;
+    --line:#2C6A54; --line-strong:#5C9A82;
+    --ink:#EEF4EC; --sub:#A9C6B7;
+    --gold:#F7CE3E; --ball:#CDE84F; --on-ball:#0A2C21;
+    --flag:#FF9478; --flag-bg:#3A2A22; --edit:#86CBF5; --edit-bg:#143B4A;
+    --ui:"BIZ UDPGothic","Yu Gothic UI","Segoe UI",sans-serif;
+    --num:"Archivo","BIZ UDPGothic",sans-serif;
+    color-scheme:dark;
+    /* 旧い名前は新しい値への別名（中の CSS・JS が参照している） */
+    --bg:var(--ground); --panel:var(--inset); --border:var(--line); --text:var(--ink);
+    --accent:var(--ball); --accent-dark:var(--ball); --warn:var(--flag); --edited:var(--edit); --track:var(--slot);
+    /* グラフの自分／相手の色（rally-report.js の ME_COL / OPP_COL と同じ値。グラフは別の回で設計する） */
+    --me-graph:#2ecc71; --opp-graph:#c9d3ce;
+  }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--text); font-family:"Segoe UI","Yu Gothic UI",sans-serif; font-size:13px; padding:14px 16px 40px; }
-  .sub { color:var(--sub); font-size:12px; }
+  body { background:var(--ground); color:var(--ink); font:14px/1.55 var(--ui); padding:0 20px 40px; }
+  :focus { outline:none; }
+  :focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+  input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--ball); }
+  .sub { color:var(--sub); font-size:13px; }
   .num { font-variant-numeric:tabular-nums; }
-  h1 { font-size:18px; color:var(--accent); display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-  h1 .sub { font-weight:normal; }
-  .rule { width:3px; height:17px; background:var(--accent); border-radius:2px; flex:none; }
-  h2 { font-size:14px; }
-  button { background:#223129; color:var(--text); border:1px solid var(--border); border-radius:7px; padding:7px 13px; font:inherit; font-size:13px; cursor:pointer; }
-  button:hover { border-color:#3d5446; }
-  button[aria-pressed="true"] { background:#1f3328; border-color:var(--accent); color:#fff; }
-  select { background:#0c130f; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font:inherit; font-size:13px; }
-  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; flex:none; }
+  h2 { font-size:16px; }
+  button { background:transparent; color:var(--ink); border:1px solid var(--line-strong); border-radius:3px; padding:7px 13px; font:inherit; font-size:14px; line-height:1.4; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--ink); }
+  button.primary { background:var(--ball); border-color:var(--ball); color:var(--on-ball); font-weight:700; }
+  button.danger { background:transparent; border-color:var(--flag); color:var(--flag); }
+  button.danger:hover:not(:disabled) { border-color:var(--flag); background:var(--flag-bg); }
+  button[aria-pressed="true"] { background:var(--raise); border-color:var(--ink); color:var(--ink); font-weight:700; }
+  button:disabled { opacity:.4; cursor:default; }
+  select, input[type=text] { background:var(--inset); color:var(--ink); border:1px solid var(--line-strong); border-radius:2px; padding:6px 9px; font:inherit; font-size:14px; }
+  select option { background:var(--inset); color:var(--ink); }
+  kbd { font:600 12px/1.3 var(--num); font-stretch:112%; border:1px solid var(--line-strong); border-bottom-width:2px; border-radius:3px; padding:0 4px; color:var(--sub); margin-left:5px; }
+  .panel { background:var(--inset); border:1px solid var(--line); border-radius:3px; }
 
-  header { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; margin-bottom:12px; }
+  /* ヘッダー: 本体と同じ --inset の帯（アイコン・ロゴ・版の代わりに画面名）。右に切り替えと操作 */
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; min-height:52px; padding:8px 20px; margin:0 -20px 14px; background:var(--inset); }
+  header .brand { display:flex; align-items:center; gap:12px; }
+  header .brand img { width:28px; height:28px; border-radius:6px; flex:none; }
+  h1 { font:800 20px/1 var(--num); font-stretch:125%; letter-spacing:.04em; color:var(--ink); display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+  h1 .sub { font:400 13px var(--ui); letter-spacing:0; }
+  nav.views { display:flex; align-items:stretch; gap:20px; align-self:stretch; margin-left:8px; }
+  nav.views a { color:var(--sub); text-decoration:none; font-size:13px; display:flex; align-items:center; border-bottom:2px solid transparent; padding-top:2px; }
+  nav.views a:hover { color:var(--ink); border-bottom-color:var(--gold); }
+  nav.views a[aria-current=page] { color:var(--ink); font-weight:700; border-bottom-color:var(--gold); }
   #fileSel { min-width:260px; }
-  nav.views { display:flex; gap:4px; background:#0c130f; border:1px solid var(--border); border-radius:8px; padding:3px; }
-  nav.views a { color:var(--sub); text-decoration:none; padding:5px 12px; border-radius:6px; font-size:13px; }
-  nav.views a:hover { color:var(--text); }
-  nav.views a[aria-current=page] { background:#1f3328; color:#fff; }
   #status { margin-left:auto; }
-  #status.bad { color:#ff8a7d; }
+  #status.bad { color:var(--flag); }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; flex:none; }
 
   #wrap { max-width:1200px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
   #matchBar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
-  .panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px 18px; display:flex; flex-direction:column; gap:14px; }
+  .panel { padding:16px 18px; display:flex; flex-direction:column; gap:14px; }
   .ttl { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
 
-  #result { border-color:var(--accent-dark); padding:18px 20px; display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; align-items:center; }
+  #result { border-color:var(--line-strong); padding:18px 20px; display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; align-items:center; }
   #result .side { display:flex; flex-direction:column; gap:4px; }
   #result .side b { font-size:20px; }
   #result .mid { display:flex; flex-direction:column; align-items:center; gap:4px; }
-  #score { font-size:44px; font-weight:700; letter-spacing:2px; }
+  #score { font:800 44px/1.1 var(--num); font-stretch:112%; letter-spacing:2px; }
   #score i { color:var(--sub); font-weight:400; font-style:normal; }
-  .pill { font-size:12px; font-weight:700; padding:3px 12px; border-radius:999px; }
-  .pill.win { color:#0f1613; background:var(--accent); }
-  .pill.lose { color:var(--text); background:#3a4a42; }
-  .pill.open { color:var(--sub); border:1px solid var(--border); }
-  #chips { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; border-top:1px solid var(--border); padding-top:12px; }
-  .chip { font-size:12px; color:#c4d3cb; background:var(--track); border:1px solid var(--border); border-radius:6px; padding:4px 10px; }
+  .pill { font-size:12px; font-weight:700; padding:3px 12px; border-radius:3px; }
+  .pill.win { color:var(--on-ball); background:var(--ball); }
+  .pill.lose { color:var(--ink); background:var(--raise); }
+  .pill.open { color:var(--sub); border:1px solid var(--line); }
+  #chips { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; border-top:1px solid var(--line); padding-top:12px; }
+  .chip { font-size:12px; color:var(--sub); background:var(--slot); border:1px solid var(--line); border-radius:2px; padding:4px 10px; }
 
   #tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; }
-  .tile { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; display:flex; flex-direction:column; gap:6px; }
-  .tile .v { font-size:30px; font-weight:700; line-height:1; }
-  .tile .v small { font-size:13px; font-weight:400; color:var(--sub); margin-left:4px; }
-  .tile.flag { border-color:#6b2a24; }
-  .tile a { color:var(--accent); font-size:11px; }
+  .tile { background:var(--inset); border:1px solid var(--line); border-radius:3px; padding:14px 16px; display:flex; flex-direction:column; gap:6px; }
+  .tile .v { font:800 30px/1 var(--num); font-stretch:112%; }
+  .tile .v small { font:400 13px var(--ui); color:var(--sub); margin-left:4px; }
+  .tile.flag { border-color:var(--flag); }
+  .tile a { color:var(--ink); font-size:12px; }
 
   .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap:16px; }
   .mixrow { display:flex; flex-direction:column; gap:6px; }
   .mixrow .hd { display:flex; justify-content:space-between; font-size:12px; }
   .stack { display:flex; height:16px; border-radius:4px; overflow:hidden; gap:2px; background:var(--track); }
-  table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
-  th, td { padding:6px 4px; border-bottom:1px solid #1d2a23; text-align:right; }
-  thead th { color:var(--sub); font-weight:400; border-bottom-color:var(--border); }
+  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  th, td { padding:6px 4px; border-bottom:1px solid var(--line); text-align:right; }
+  thead th { color:var(--sub); font-weight:400; border-bottom-color:var(--line-strong); }
   th:first-child { text-align:left; font-weight:400; }
   td .sub { margin-left:4px; }
 
   #endings { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
-  .end { background:var(--track); border:1px solid var(--border); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:6px; }
-  .end.win { border-color:var(--accent-dark); }
-  .end .n { font-size:32px; font-weight:700; line-height:1.1; }
+  .end { background:var(--slot); border:1px solid var(--line); border-radius:3px; padding:12px; display:flex; flex-direction:column; gap:6px; }
+  .end.win { border-color:var(--line-strong); }
+  .end .n { font:800 32px/1.1 var(--num); font-stretch:112%; }
   .tags { display:flex; flex-wrap:wrap; gap:6px; }
-  .tag { display:inline-flex; align-items:center; gap:6px; font-size:11px; color:#c4d3cb; background:var(--track); border:1px solid var(--border); border-radius:999px; padding:3px 9px; }
-  .note { font-size:12px; color:var(--sub); line-height:1.6; }
+  .tag { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--sub); background:var(--slot); border:1px solid var(--line); border-radius:2px; padding:3px 9px; }
+  .note { font-size:13px; color:var(--sub); line-height:1.6; }
 
-  .legend { margin-left:auto; display:inline-flex; gap:12px; font-size:11px; color:var(--sub); }
+  .legend { margin-left:auto; display:inline-flex; gap:12px; font-size:12px; color:var(--sub); }
   .legend span { display:inline-flex; align-items:center; gap:5px; }
   .sq { width:10px; height:10px; border-radius:2px; display:inline-block; }
   #barsWrap { overflow-x:auto; }
   #bars, #barLbl { display:flex; gap:10px; }
-  #bars { align-items:flex-end; height:220px; padding-top:8px; border-bottom:1px solid var(--border); }
-  #bars a { flex:1 1 0; min-width:32px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:4px; height:100%; text-decoration:none; color:var(--text); }
+  #bars { align-items:flex-end; height:220px; padding-top:8px; border-bottom:1px solid var(--line); }
+  #bars a { flex:1 1 0; min-width:32px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:4px; height:100%; text-decoration:none; color:var(--ink); }
   #bars a:hover .b { filter:brightness(1.2); }
   #bars a .b { width:100%; max-width:44px; border-radius:4px 4px 0 0; min-height:2px; }
-  #bars a.flag .c { color:#ff8a7d; }
+  #bars a.flag .c { color:var(--flag); }
   #barLbl { padding-top:6px; }
-  #barLbl span { flex:1 1 0; min-width:32px; text-align:center; font-size:11px; color:var(--sub); line-height:1.4; }
+  #barLbl span { flex:1 1 0; min-width:32px; text-align:center; font-size:12px; color:var(--sub); line-height:1.4; }
 
-  .ref { font-size:11px; color:#f2c230; border:1px solid #5a4b17; border-radius:4px; padding:1px 6px; }
+  .ref { font-size:12px; color:var(--sub); border:1px solid var(--line-strong); border-radius:2px; padding:0 6px; }
   #landRow { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; }
-  #landTxt { flex:1 1 200px; min-width:0; display:flex; flex-direction:column; gap:10px; font-size:12px; line-height:1.6; }
+  #landTxt { flex:1 1 200px; min-width:0; display:flex; flex-direction:column; gap:10px; font-size:13px; line-height:1.6; }
 
   #empty { display:none; text-align:center; padding:60px 20px; color:var(--sub); line-height:1.9; }
 </style>
 </head>
 <body>
 <header>
-  <h1><span class="rule"></span>SENSEKI SCAN <span class="sub">ラリー解析（試作）</span></h1>
+  <div class="brand"><img src="../assets/icon.png" alt=""><h1>SENSEKI SCAN <span class="sub">ラリー解析（試作）</span></h1></div>
   <nav class="views" aria-label="表示の切り替え"><a aria-current="page">試合レポート</a><a id="toEdit" href="rally-edit.html">ポイント別タイムライン</a></nav>
   <select id="fileSel" aria-label="保存ファイル"></select>
   <span class="sub" id="status"></span>
@@ -137,7 +168,7 @@
     <section class="panel" aria-labelledby="lenTtl">
       <div class="ttl">
         <h2 id="lenTtl">ラリーの長さ</h2><span class="sub">棒を押すとそのポイントへ</span>
-        <span class="legend"><span><span class="sq" style="background:var(--accent)"></span>自分の得点</span><span><span class="sq" style="background:#c9d3ce"></span>相手の得点</span></span>
+        <span class="legend"><span><span class="sq" style="background:var(--me-graph)"></span>自分の得点</span><span><span class="sq" style="background:var(--opp-graph)"></span>相手の得点</span></span>
       </div>
       <div id="barsWrap"><div id="bars"></div><div id="barLbl"></div></div>
     </section>
