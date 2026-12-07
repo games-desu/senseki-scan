@@ -1,0 +1,10 @@
+- 画面の見た目を新しくしました（配色・書体）
+- ラリー解析をβ版として追加しました（起動画面の「ラリー解析（β）」から）
+- ラリー解析は試作段階で、打点と球種の判定に誤りや取りこぼしが多く出ます
+- 録画は FHD 60fps が前提で、1本の解析に20分ほどかかります
+- 戦績CSVとハイライト生成の使い方は変わりません
+- New look for every screen (colors and fonts)
+- Rally analysis added as a beta (from "Rally analysis (beta)" on the start screen)
+- Rally analysis is experimental: expect missed shots, extra shots and wrong shot types
+- It expects FHD 60 fps recordings and takes about 20 minutes per video
+- Match CSV and highlights work the same as before
