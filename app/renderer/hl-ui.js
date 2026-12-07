@@ -25,6 +25,7 @@
     $('hlProg2').textContent = msg;
     $('hlProg2').style.display = msg ? 'inline' : 'none';
     if (ratio != null) $('hlBar').firstElementChild.style.width = (Math.max(0, Math.min(1, ratio)) * 100).toFixed(1) + '%';
+    if (ratio != null) $('hlBar').classList.toggle('scan', ratio > 0 && ratio < 1); // 走査線は途中だけ
   }
   function setBusy(b) {
     for (const id of ['hlExportEach', 'hlExportJoined', 'hlPick', 'hlUseLast']) $(id).disabled = b;
@@ -310,11 +311,11 @@
   }
   function myCharHtml(p) {
     const w = HL.windows[p.win]; const my = w && w.my;
-    if (!my || !(my.icon || my.icons)) return `<span class="hlmy">${t('自分のキャラ: ')}<span style="color:#f2a65a">${t('VS画面が見つからず未取得')}</span></span>`;
+    if (!my || !(my.icon || my.icons)) return `<span class="hlmy">${t('自分のキャラ: ')}<span class="hlwarn">${t('VS画面が見つからず未取得')}</span></span>`;
     let body;
     if (my.isDoubles && my.icons) {
       body = my.icons.map((ic, i) => `<label title="${t('自分はこちら')}"><input type="radio" name="hlrow${p.win}" data-act="myrow" data-w="${p.win}" value="${i + 1}"${my.row === i + 1 ? ' checked' : ''}><img src="${ic}"></label>`).join('')
-           + (my.sure ? '' : `<span style="color:#f2a65a">${t('ダブルス: 自分の行を判定できず。自分のキャラを選んでください')}</span>`);
+           + (my.sure ? '' : `<span class="hlwarn">${t('ダブルス: 自分の行を判定できず。自分のキャラを選んでください')}</span>`);
     } else body = `<img src="${my.icon}">`;
     return `<span class="hlmy">${t('自分のキャラ: ')}${body}<label><input type="checkbox" data-act="myshow" data-w="${p.win}"${my.show !== false ? ' checked' : ''}>${t('表示')}</label></span>`;
   }
@@ -401,7 +402,7 @@
       T0: Math.max(0, p.hudOn - 3), T1: Math.min(Number.isFinite(hv.duration) ? hv.duration : Infinity, (p.gapEnd ?? p.hudOff + 3) + 0.5),
     };
     const vsLabel = whoOf(HL.windows[p.win]).label;
-    $('hlEdTitle').innerHTML = `<span class="hledt">${t('試合 {0}・P{1}', p.match, p.k)}</span> ${winnerHtml(p)} <span class="sub">→</span> ${scoreHtml(p)}${vsLabel ? ` <span class="sub" style="margin-left:10px">vs ${esc(vsLabel)}</span>` : ''} <span class="sub" style="margin-left:14px">${p.idx + 1} / ${HL.points.length}</span>`;
+    $('hlEdTitle').innerHTML = `<span class="hledt">${t('試合 {0}・P{1}', p.match, p.k)}</span> ${winnerHtml(p)} <span class="sub">→</span> ${scoreHtml(p)}${vsLabel ? ` <span class="sub gap">vs ${esc(vsLabel)}</span>` : ''} <span class="sub gap">${p.idx + 1} / ${HL.points.length}</span>`;
     $('hlEdPrev').disabled = p.idx <= 0; $('hlEdNext').disabled = p.idx >= HL.points.length - 1;
     $('hlEdInc').checked = !!p.include;
     $('hlmodal').style.display = 'flex';

@@ -181,7 +181,7 @@ window.I18N = (() => {
     '完了: 全{0}試合を検出しました。内容を確認してCSVを保存してください': 'Done: {0} match(es) found. Review them and save the CSV',
     '解析済み: {0}試合（追加の録画はここへドロップ・「クリア」で最初から）': 'Analyzed: {0} match(es). Drop more recordings here, or "Clear" to start over',
     '解析中: {0}（追加のファイルはここへドロップ）': 'Analyzing: {0} (drop more files here)',
-    '待機中: {0}': 'Queued: {0}', '動画を読み込めませんでした': 'Could not load the video',
+    '待機中: {0}': 'Queued: {0}', '待機中': 'Queued', '動画を読み込めませんでした': 'Could not load the video',
     'ゲーム画面の位置: {0} → 実ピクセル {1}x{2}': 'Game area: {0} → actual pixels {1}x{2}',
     '[警告] ゲーム画面の横幅が {0}px です（1280px未満）。文字が小さく、認識精度が落ちます。': '[Warning] The game area is {0}px wide (under 1280px). Text is small and recognition accuracy drops.',
     '[注意] ゲーム画面の横幅が {0}px で、フルHD(1920px)の8割未満です。レートの数字が小さくなり、読み取りの確信度が下がります（要確認が増えます）。配信レイアウトごと録るより、ゲーム画面を大きく録るほうが安定します。':
@@ -227,7 +227,7 @@ window.I18N = (() => {
     '日時を入力してください': 'Please enter a date and time',
     '{0}: 録画の開始日時を {1} に変更（この動画の全試合の日時を作り直しました）': '{0}: recording start time changed to {1} (rebuilt the time of every match in this video)',
     // 確認画面
-    '試合 {0}': 'Match {0}', '試合 {0} / {1}': 'Match {0} / {1}',
+    '試合 {0}': 'Match {0}', '試合 {0} / {1}': 'Match {0} / {1}', '/ {0} 試合': '/ {0} matches',
     '｜ {0} ｜ 赤枠＝要確認・青枠＝手修正済み・画像クリックで拡大': '| {0} | red = needs review, blue = edited, click an image to enlarge',
     '← 前へ (←)': '← Back (←)', '最後の試合です': 'This is the last match', '確認OK・次へ (Enter / →)': 'Looks good, next (Enter / →)',
     '要確認 {0}件: {1}': 'Needs review ({0}): {1}', ' ／ ': ' / ', '要確認なし': 'Nothing needs review', '手修正 {0}件': 'Edited: {0}',

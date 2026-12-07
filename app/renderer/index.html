@@ -4,224 +4,355 @@
 <meta charset="UTF-8">
 <title>SENSEKI SCAN</title>
 <style>
-  :root { --bg:#0f1613; --panel:#17211c; --border:#2a3a32; --text:#e4ede8; --sub:#8fa89b; --accent:#2ecc71; --accent-dark:#1f9d4d; --warn:#e74c3c; }
+  /* 書体はアプリに同梱（app/assets/fonts・SIL OFL）。Web からは読み込まない */
+  @font-face { font-family:"BIZ UDPGothic"; src:url("../assets/fonts/BIZUDPGothic-Regular.ttf") format("truetype"); font-weight:400; font-display:block; }
+  @font-face { font-family:"BIZ UDPGothic"; src:url("../assets/fonts/BIZUDPGothic-Bold.ttf") format("truetype"); font-weight:700; font-display:block; }
+  @font-face { font-family:"Archivo"; src:url("../assets/fonts/Archivo-Variable.ttf") format("truetype"); font-weight:100 900; font-stretch:62% 125%; font-display:block; }
+  /* 配色: アイコン（深緑の地・四隅の金のL字・黄緑のボール）をそのまま画面にする。
+     金 = 読み取り（ブラケット・走査線・いま見ている試合・フォーカス）だけ／黄緑 = 進める・済んだ だけ */
+  :root {
+    --ground:#0F3D2E; --inset:#0A2C21; --raise:#16503D; --slot:#061D15;
+    --line:#2C6A54; --line-strong:#5C9A82;
+    --ink:#EEF4EC; --sub:#A9C6B7;
+    --gold:#F7CE3E; --ball:#CDE84F; --on-ball:#0A2C21;
+    --flag:#FF9478; --flag-bg:#3A2A22; --edit:#86CBF5; --edit-bg:#143B4A;
+    --backdrop:color-mix(in srgb, var(--slot) 85%, transparent);
+    --ui:"BIZ UDPGothic","Yu Gothic UI","Segoe UI",sans-serif;
+    --num:"Archivo","BIZ UDPGothic",sans-serif;
+    color-scheme:dark; /* 日時入力のアイコン・スクロールバーなど既定の部品も暗い地に合わせる */
+  }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--text); font-family:"Segoe UI","Yu Gothic UI",sans-serif; padding:16px; }
-  h1 { font-size:18px; color:var(--accent); margin-bottom:4px; display:flex; align-items:center; }
-  h1 .sub { margin-bottom:0; margin-left:7px; }
-  .rule { width:3px; height:17px; background:var(--accent); border-radius:2px; margin-right:10px; flex:none; }
-  .sub { color:var(--sub); font-size:12px; margin-bottom:12px; }
-  /* トップ画面: 主役は「1. 戦績を抽出する」のドロップ領域。ハイライトは畳んだ2番目のセクション */
-  .panel.main { border-color:var(--accent-dark); }
-  .secttl { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
-  .secttl b { font-size:14px; }
-  .secttl .sub { margin:0; }
-  .secnum { flex:none; width:24px; height:24px; border-radius:50%; background:var(--accent-dark); color:#fff; font-size:13px; font-weight:bold; display:flex; align-items:center; justify-content:center; }
-  #drop { border:2px dashed var(--accent-dark); border-radius:10px; padding:26px 20px; text-align:center; color:var(--sub); cursor:pointer; background:#121d17; }
-  #drop:hover, #drop.over { border-color:var(--accent); background:#1a2b22; }
-  #drop .dropttl { font-size:16px; font-weight:bold; color:var(--text); margin-bottom:4px; }
-  #drop .dropsub { font-size:12px; margin-bottom:12px; }
-  #drop #pickBtn { font-size:13px; padding:9px 22px; }
-  #drop.loaded { padding:10px 14px; font-size:12px; text-align:left; border-style:solid; }
+  body { background:var(--ground); color:var(--ink); font:14px/1.6 var(--ui); }
+  button, input, select, textarea { font:inherit; color:inherit; }
+  :focus { outline:none; }
+  :focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+  input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--ball); }
+  b, strong { font-weight:700; }
+  .sub { color:var(--sub); font-size:13px; }
+  .sub b { color:var(--ink); }
+  .lead { color:var(--sub); font-size:13px; }
+  .warntxt { color:var(--flag); }
+
+  /* ---- ブラケット（このアプリの目印・四隅のL字）。出すのは読み込み口・要確認の欄の画像・位置指定の選択範囲だけ ---- */
+  .bracket { position:relative; --bk:var(--gold); --bl:22px; --bw:3px; }
+  .bracket::before, .bracket::after { content:""; position:absolute; inset:0; pointer-events:none;
+    background:
+      linear-gradient(var(--bk),var(--bk)) left top / var(--bl) var(--bw) no-repeat,
+      linear-gradient(var(--bk),var(--bk)) left top / var(--bw) var(--bl) no-repeat,
+      linear-gradient(var(--bk),var(--bk)) right top / var(--bl) var(--bw) no-repeat,
+      linear-gradient(var(--bk),var(--bk)) right top / var(--bw) var(--bl) no-repeat; }
+  .bracket::after { transform:scaleY(-1); }
+
+  /* ---- ヘッダー ---- */
+  .appbar { height:52px; background:var(--inset); display:flex; align-items:center; gap:12px; padding:0 24px; }
+  .appbar img { width:28px; height:28px; border-radius:6px; flex:none; }
+  .appbar h1 { font:800 20px/1 var(--num); font-stretch:125%; letter-spacing:.04em; color:var(--ink); }
+  .appbar .ver { font:600 13px/1 var(--num); font-stretch:112%; color:var(--sub); }
+  .appbar nav { margin-left:auto; display:flex; align-items:stretch; gap:22px; height:100%; }
+  .appbar nav button { background:none; border:0; border-radius:0; border-bottom:2px solid transparent; padding:2px 0 0; font-size:13px; color:var(--ink); }
+  .appbar nav button:hover { border-bottom-color:var(--gold); }
+  .wrap { max-width:1240px; margin:0 auto; padding:18px 24px 40px; }
+  .wrap > .lead { margin-bottom:18px; max-width:62em; }
+
+  /* ---- 面: 箱で囲まず、罫と --inset / --raise の差で分ける ---- */
+  .panel { padding:14px 0; border-top:1px solid var(--line); }
+  .panel.main { border-top:0; padding-top:0; }
+  .secttl { margin-bottom:12px; }
+  .secttl b { display:block; font-size:18px; line-height:1.4; }
+  .secttl > .sub { display:block; margin-top:2px; }
+
+  /* 読み込み口 */
+  #drop { --bl:34px; --bw:4px; background:var(--slot); min-height:200px; padding:28px 20px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; cursor:pointer; color:var(--sub); transition:background .15s; }
+  #drop:hover { background:var(--inset); }
+  #drop.over { background:var(--inset); --bl:52px; }
+  #drop .dropttl { font-size:20px; font-weight:700; color:var(--ink); margin-bottom:4px; }
+  #drop .dropsub { font-size:13px; margin-bottom:16px; }
+  #drop #pickBtn { padding:9px 24px; }
+  #drop.loaded { min-height:0; padding:14px 18px; align-items:flex-start; text-align:left; --bl:16px; --bw:3px; }
   #drop.loaded #dropIdle { display:none; }
+  #dropMsg { font-size:13px; color:var(--ink); }
   #dropMsg:empty { display:none; }
-  .setrow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12px; color:var(--sub); margin-top:10px; }
-  .setsep { width:1px; height:16px; background:var(--border); }
-  .startrow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12px; padding:4px 0; }
-  .startrow input { background:#0c130f; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:4px 6px; font-size:12px; }
-  .startrow button { font-size:11px; padding:3px 10px; }
-  details.panel > summary { cursor:pointer; list-style:none; margin-bottom:0; }
+
+  /* 設定: 上下の罫で区切った行（左=項目名・中=説明・右=操作） */
+  .setrows { margin-top:16px; border-top:1px solid var(--line); }
+  .setrow { display:grid; grid-template-columns:200px 1fr auto; gap:16px; align-items:center; padding:11px 4px; border-bottom:1px solid var(--line); }
+  .setrow .sk { font-weight:700; cursor:default; }
+  .setrow label.sk { cursor:pointer; }
+  .setrow .sd { color:var(--sub); font-size:13px; }
+  .setrow .sd b { color:var(--ink); margin-right:8px; }
+  input[type=checkbox].switch { appearance:none; width:40px; height:22px; border-radius:11px; background:var(--inset); border:1px solid var(--line-strong); position:relative; cursor:pointer; flex:none; transition:background .15s; }
+  input[type=checkbox].switch::after { content:""; position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:var(--sub); transition:left .15s; }
+  input[type=checkbox].switch:checked { background:var(--ball); border-color:var(--ball); }
+  input[type=checkbox].switch:checked::after { left:20px; background:var(--on-ball); }
+  .startrow { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid var(--line); }
+  .startrow:last-child { border-bottom:0; }
+  #startPanel > .sub:first-child { margin-bottom:4px; }
+
+  /* 折りたたみ（ハイライト生成）: 罫で区切った1行 */
+  details.panel { border-bottom:1px solid var(--line); margin-top:20px; padding:0; }
+  details.panel > summary { cursor:pointer; list-style:none; display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; padding:13px 4px; margin:0; }
   details.panel > summary::-webkit-details-marker { display:none; }
-  details.panel[open] > summary { margin-bottom:10px; }
-  details.panel > summary .disc { margin-left:auto; width:9px; height:9px; border-right:2px solid var(--sub); border-bottom:2px solid var(--sub); transform:rotate(-45deg); transition:transform .15s; flex:none; }
+  details.panel > summary b { display:inline; font-size:16px; }
+  details.panel > summary > .sub { display:inline; margin:0; flex:1 1 300px; }
+  details.panel > summary .disc { align-self:center; margin-left:auto; width:9px; height:9px; border-right:2px solid var(--sub); border-bottom:2px solid var(--sub); transform:rotate(-45deg); transition:transform .15s; flex:none; }
   details.panel[open] > summary .disc { transform:rotate(45deg); }
-  details.panel > summary .hlhint { color:var(--accent); }
-  .panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; }
-  #progress { font-size:13px; color:var(--sub); }
-  #bar { height:6px; background:#101a15; border-radius:3px; overflow:hidden; margin-top:6px; }
-  #bar div { height:100%; width:0%; background:var(--accent-dark); transition:width .3s; }
-  button { background:#223129; color:var(--text); border:1px solid var(--border); border-radius:7px; padding:8px 14px; font-size:13px; cursor:pointer; }
-  button.primary { background:var(--accent-dark); border-color:var(--accent-dark); font-weight:bold; }
+  details.panel > summary:hover .disc { border-color:var(--ink); }
+  details.panel > summary .hlhint { color:var(--ink); flex:0 1 auto; }
+  details.panel > summary .hlhint:empty { display:none; }
+  details.panel[open] { padding-bottom:14px; }
+
+  /* 進捗。走査線（金の縦線）は解析中だけ先端に出す */
+  #progPanel > .progrow { display:flex; align-items:center; gap:10px; }
+  #progress { font-size:14px; color:var(--ink); flex:1; }
+  #bar, #hlBar { height:6px; background:var(--inset); margin-top:8px; position:relative; }
+  #bar div, #hlBar div { position:relative; height:100%; width:0%; background:var(--ball); transition:width .3s; }
+  #bar.scan div::after, #hlBar.scan div::after { content:""; position:absolute; right:-1px; top:-5px; bottom:-5px; width:2px; background:var(--gold); }
+  /* キュー: 罫で区切った行 */
+  #queuePanel:has(#queue:empty) { display:none !important; }
+  .qrow { display:flex; gap:16px; align-items:baseline; padding:7px 4px; border-bottom:1px solid var(--line); }
+  .qrow:last-child { border-bottom:0; }
+  .qrow .qname { color:var(--ink); overflow-wrap:anywhere; }
+  .qrow .qstate { color:var(--sub); font-size:13px; margin-left:auto; flex:none; }
+  #log, #hlLog { font-size:12px; line-height:1.55; color:var(--sub); white-space:pre-wrap; max-height:160px; overflow-y:auto; margin-top:8px; background:var(--inset); padding:8px 10px; }
+  #hlLog { display:none; } /* 何か書かれたとき hl-ui.js が出す */
+  #logPanel > .sub { margin-bottom:4px; }
+
+  /* ---- ボタン・入力欄 ---- */
+  button { background:transparent; color:var(--ink); border:1px solid var(--line-strong); border-radius:3px; padding:7px 14px; font-size:14px; line-height:1.4; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--ink); }
+  button.primary { background:var(--ball); border-color:var(--ball); color:var(--on-ball); font-weight:700; }
+  button.primary:hover:not(:disabled) { border-color:var(--ink); }
+  button.danger { color:var(--flag); border-color:var(--flag); }
+  button.danger:hover:not(:disabled) { border-color:var(--flag); background:var(--flag-bg); }
+  button.sm { font-size:13px; padding:4px 11px; }
   button:disabled { opacity:.4; cursor:default; }
-  button.done { background:var(--accent-dark); border-color:var(--accent); color:#fff; font-weight:bold; }
+  button.done { background:var(--ball); border-color:var(--ball); color:var(--on-ball); font-weight:700; }
+  input:not([type]), input[type=text], input[type=number], input[type=datetime-local], select {
+    background:var(--inset); color:var(--ink); border:1px solid var(--line-strong); border-radius:2px; padding:6px 9px; font-size:15px; }
+  input[type=number] { font-family:var(--num); font-stretch:112%; font-weight:600; }
+  select option { background:var(--inset); color:var(--ink); }
+  input[type=file] { font-size:13px; color:var(--sub); }
+  input[type=file]::file-selector-button { font:inherit; color:var(--ink); background:transparent; border:1px solid var(--line-strong); border-radius:3px; padding:5px 12px; margin-right:10px; cursor:pointer; }
+  input::placeholder { color:var(--sub); opacity:.7; }
+
+  /* ---- トースト ---- */
   #toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%) translateY(16px); opacity:0; pointer-events:none;
-           background:#0b2a17; color:#fff; border:1px solid var(--accent); border-left:5px solid var(--accent); border-radius:9px;
-           padding:12px 18px; font-size:14px; line-height:1.5; max-width:min(680px, 92vw); box-shadow:0 8px 24px rgba(0,0,0,.45);
+           background:var(--ink); color:var(--inset); border-left:4px solid var(--ball); border-radius:3px;
+           padding:12px 18px; font-size:14px; line-height:1.55; max-width:min(680px, 92vw);
            transition:opacity .18s, transform .18s; z-index:1000; }
   #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
-  #toast.err { border-color:var(--warn); border-left-color:var(--warn); background:#2b1512; }
+  #toast.err { border-left-color:var(--flag); }
   #toast b { display:block; font-size:15px; margin-bottom:2px; }
-  .match { background:#101a15; border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:10px; }
-  .match h3 { font-size:13px; color:var(--accent); margin-bottom:8px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; }
-  .field label { display:block; font-size:10px; color:var(--sub); margin-bottom:2px; }
-  .field input, .field select { width:100%; background:#0c130f; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:5px 6px; font-size:12px; }
-  .field.flag input, .field.flag select { border-color:var(--warn); background:#2b1512; }
-  .field.edited input, .field.edited select { border-color:#3ba7db; background:#0e1d28; }
-  .field label .autofix { color:#f2c230; margin-left:5px; }
-  .field .conf { font-size:9px; color:var(--sub); }
-  #viewBar button.active { background:var(--accent-dark); border-color:var(--accent-dark); font-weight:bold; }
-  .revnav { display:flex; align-items:center; gap:12px; margin-bottom:10px; flex-wrap:wrap; }
-  .revnav .pos { font-size:14px; font-weight:bold; }
-  .revnav .sub { margin-bottom:0; }
-  .match.single .evi img { height:200px; }
-  .match.single .namecrop { height:34px; }
-  .match.single .field input, .match.single .field select { font-size:13px; padding:7px 8px; }
-  /* 1件ずつ確認: 照合ペア型（証拠画像とその入力欄を行ごとに横並び） */
-  .chips { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
-  .chip { font-size:11px; padding:3px 10px; border-radius:20px; border:1px solid var(--border); color:var(--sub); }
-  .chip.warn { border-color:var(--warn); color:#ff8d80; background:#2b1512; }
-  .chip.ok { border-color:var(--accent-dark); color:var(--accent); }
-  .dots { display:flex; gap:4px; align-items:center; }
-  .dots i { width:22px; height:6px; border-radius:3px; background:#223129; cursor:pointer; }
-  .dots i.done { background:var(--accent-dark); }
-  .dots i.cur { background:var(--accent); }
-  .dots i.warn { background:var(--warn); }
-  .pair { display:grid; grid-template-columns:400px 1fr; gap:16px; padding:10px 0; border-bottom:1px solid var(--border); align-items:start; }
-  .pair:last-of-type { border-bottom:none; padding-bottom:2px; }
-  .pair .imgs { display:flex; gap:10px; }
-  .pair .imgs-col { flex-direction:column; gap:6px; }
-  .pair .imgs-col figure > img { max-height:140px; }
-  .pair .imgs figure { flex:1; min-width:0; }
-  .pair figure { margin:0; }
-  .pair figure > img { width:100%; height:auto; max-height:230px; object-fit:contain; border-radius:8px; border:1px solid var(--border); cursor:zoom-in; display:block; background:#000; }
-  .pair figcaption { font-size:10px; color:var(--sub); text-align:center; margin-top:4px; }
-  .pairhead { font-size:11px; font-weight:bold; color:var(--accent); margin-bottom:8px; letter-spacing:.5px; }
-  .pair .g2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .pair .g3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
-  .pair .g2 + .g2, .pair .g2 + .g3, .pair .g3 + .g2 { margin-top:10px; }
-  .pair .noimg { color:var(--sub); font-size:11px; border:1px dashed var(--border); border-radius:8px; padding:24px 10px; text-align:center; }
-  /* 一覧: シアター型（上=大きめの証拠画像を黒帯に並べる・下=入力グリッド） */
-  .stage { display:flex; gap:12px; margin-bottom:10px; flex-wrap:wrap; align-items:flex-start; background:#000; border:1px solid var(--border); border-radius:8px; padding:10px 12px; }
-  .stage figure { margin:0; }
-  .stage img { max-height:150px; max-width:560px; width:auto; height:auto; border-radius:6px; border:1px solid var(--border); cursor:zoom-in; display:block; background:#000; }
-  .stage figcaption { font-size:10px; color:var(--sub); text-align:center; margin-top:3px; }
+
+  /* ---- 確認画面: 切り替えの帯 ---- */
+  #viewBar { gap:10px; flex-wrap:wrap; align-items:center; }
+  #viewBar button.active { background:var(--raise); border-color:var(--ink); font-weight:700; }
+  #viewBar .sub { margin:0 6px; }
+  #viewBar #exportCsvTop { margin-left:auto; }
+
+  /* 入力欄（フィールド）: --raise の面・上に証拠画像（--slot の下地）・下に入力 */
+  .field { background:var(--raise); border:1px solid var(--line); border-radius:3px; padding:8px; display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .field label { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 6px; font-size:12px; color:var(--sub); line-height:1.45; }
+  .field label .st { display:none; margin-left:auto; font-weight:700; font-style:normal; }
+  .field.flag { border-color:var(--flag); background:var(--flag-bg); }
+  .field.flag label .st-flag { display:inline; color:var(--flag); }
+  .field.edited { border-color:var(--edit); background:var(--edit-bg); }
+  .field.edited label .st-edit { display:inline; color:var(--edit); }
+  .field input, .field select { width:100%; }
+  .field > input, .field > select { margin-top:auto; } /* 同じ行の入力は下端で揃える */
+  .field.flag input, .field.flag select { border-color:var(--flag); }
+  .field.edited input, .field.edited select { border-color:var(--edit); }
+  .field.num input { font:800 20px/1.2 var(--num); font-stretch:112%; padding:5px 9px; }
+  .field label .autofix { color:var(--sub); }
+  .crops { --bk:transparent; --bl:10px; --bw:2px; background:var(--slot); padding:6px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:center; min-height:44px; }
+  .field.flag .crops { --bk:var(--gold); }
+  .crops img { display:block; max-width:100%; border-radius:2px; }
+  .namecrop { height:26px; width:auto; background:var(--slot); }
+  .fieldcrop { max-height:84px; max-width:260px; width:auto; cursor:zoom-in; }
+  .field .seqplay { height:96px; cursor:zoom-in; }
+  .conninline .crops { justify-content:center; }
+  .conninline .fieldcrop { height:44px; max-height:44px; }
+  .fgrid > .field.myrow { grid-column:span 2; }
+  .field.myrow .rowbtns { display:flex; gap:8px; flex-wrap:wrap; }
+  .field.myrow .rowbtn { display:flex; flex-direction:column; align-items:center; gap:4px; font-size:12px; padding:6px 8px; background:var(--inset); border:1px solid var(--line-strong); color:var(--sub); }
+  .field.myrow .rowbtn img { height:22px; border-radius:2px; }
+  .field.myrow .rowbtn.on { border-color:var(--ink); color:var(--ink); background:var(--ground); font-weight:700; }
+  .field.myrow.flag .rowbtn:not(.on) { border-color:var(--flag); }
+
+  /* 1件ずつ確認 */
+  .match.single { padding-top:0; }
+  .revnav { position:sticky; top:0; z-index:5; background:var(--ground); display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:10px 0; border-bottom:1px solid var(--line); margin-bottom:4px; }
+  .revnav .pos { display:inline-flex; align-items:baseline; gap:6px; white-space:nowrap; }
+  .revnav .pos b { font:800 26px/1 var(--num); font-stretch:112%; }
+  .revnav .pos small { font-size:13px; color:var(--sub); }
+  .revnav .file { flex:1 1 0; min-width:0; text-align:right; color:var(--sub); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .revnav #revNext { margin-left:auto; } /* 折り返しても右端に置く */
+  .dots { display:flex; gap:4px; align-items:center; flex-wrap:wrap; max-width:400px; }
+  .dots i { width:14px; height:6px; background:var(--line); cursor:pointer; }
+  .dots i:hover { background:var(--line-strong); }
+  .dots i.done { background:var(--ball); }
+  .dots i.warn { background:var(--flag); }
+  .dots i.cur { background:var(--gold); height:12px; }
+  .status { display:flex; gap:6px 20px; flex-wrap:wrap; padding:8px 0 12px; font-size:13px; color:var(--sub); }
+  .status .w { color:var(--flag); font-weight:700; }
+  .status .e { color:var(--edit); }
+  .status .ok { color:var(--ball); }
+  .fgrid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin-bottom:12px; align-items:stretch; }
+  .fgrid > .field .crops { flex:1; }
+  @media (max-width:860px) { .fgrid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+
+  /* 一覧: シアター型（上=証拠画像を --slot の帯に並べる・下=入力グリッド） */
+  .match { padding:16px 0; border-top:1px solid var(--line); }
+  #results .match:first-child { border-top:0; }
+  .match h3 { font-size:16px; margin-bottom:10px; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; }
+  .match h3 .sub { font-weight:400; font-size:12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:8px; }
+  .stage { display:flex; gap:12px; margin-bottom:12px; flex-wrap:wrap; align-items:flex-start; background:var(--slot); padding:10px 12px; }
+  .stage figure, .evi figure { margin:0; }
+  .stage img { max-height:150px; max-width:560px; width:auto; height:auto; border-radius:2px; cursor:zoom-in; display:block; }
   .stage figure.small img { max-height:110px; }
-  #combo { display:none; position:absolute; z-index:20; background:var(--panel); border:1px solid var(--border); border-radius:8px; max-height:240px; overflow-y:auto; box-shadow:0 6px 18px rgba(0,0,0,.5); }
-  #combo button { display:block; width:100%; text-align:left; border:none; border-radius:0; background:none; padding:6px 10px; font-size:12px; }
-  #combo button.focus { background:#1f3a2c; color:var(--accent); }
-  #combo button.current { color:var(--accent); }
-  #combo .empty { padding:8px 10px; font-size:11px; color:var(--sub); }
-  .namecrop { height:26px; border-radius:4px; display:block; margin-bottom:3px; background:#000; }
-  .fgrid { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px; }
-  .fgrid .field { min-width:140px; }
-  .field.myrow .rowbtns { display:flex; gap:6px; }
-  .field.myrow .rowbtn { display:flex; flex-direction:column; align-items:center; gap:3px; font-size:11px; padding:4px 6px; background:#101a14; border:1px solid var(--border); border-radius:6px; color:var(--sub); cursor:pointer; }
-  .field.myrow .rowbtn img { height:22px; border-radius:3px; }
-  .field.myrow .rowbtn.on { border-color:var(--accent); color:var(--text); background:#0f2419; }
-  .field.myrow.flag .rowbtn:not(.on) { border-color:var(--warn); }
-  .fieldcrop { max-height:84px; max-width:260px; width:auto; border-radius:4px; display:block; margin-bottom:3px; background:#000; cursor:zoom-in; }
-  .field .seqplay { height:96px; border-radius:4px; display:block; margin-bottom:3px; background:#000; cursor:zoom-in; }
-  .conninline .fieldcrop { display:inline-block; height:44px; max-height:44px; width:auto; margin-right:3px; vertical-align:bottom; }
-  .fcardwide { display:flex; flex-direction:column; }
-  .fcardwide .g3 { display:flex; gap:8px; }
-  .fcardwide > img { max-height:150px; width:auto; align-self:flex-start; margin-bottom:4px; border-radius:6px; cursor:zoom-in; background:#000; }
-  .vsthumb { margin-left:auto; }
-  .vsthumb img { max-height:64px; border-radius:4px; cursor:zoom-in; opacity:.85; }
-  .vsthumb figcaption { font-size:9px; color:var(--sub); text-align:center; }
+  .stage figcaption, .evi figcaption, .vsthumb figcaption { font-size:12px; color:var(--sub); text-align:center; margin-top:4px; }
   .evi { display:flex; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
-  .evi figure { margin:0; }
-  .evi img { height:96px; border-radius:6px; border:1px solid var(--border); cursor:zoom-in; display:block; background:#000; }
-  .evi figcaption { font-size:10px; color:var(--sub); text-align:center; margin-top:2px; }
-  #lightbox { display:none; position:fixed; inset:0; background:rgba(0,0,0,.92); z-index:10; align-items:center; justify-content:center; cursor:zoom-out; }
-  #lightbox img { max-width:min(94vw,1280px); max-height:84vh; border-radius:8px; }
+  .evi img { height:96px; border-radius:2px; cursor:zoom-in; display:block; background:var(--slot); }
+  .vsthumb { margin-left:auto; }
+  .vsthumb img { max-height:64px; border-radius:2px; cursor:zoom-in; opacity:.85; }
+  #exportPanel { display:none; }
+  #exportPanel .exrow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  #exportPanel .exrow .sub { margin-right:auto; flex:1 1 320px; }
+
+  /* プルダウン */
+  #combo { display:none; position:absolute; z-index:20; background:var(--inset); border:1px solid var(--line-strong); border-radius:3px; max-height:260px; overflow-y:auto; }
+  #combo button { display:block; width:100%; text-align:left; border:none; border-radius:0; background:none; padding:7px 12px; font-size:14px; }
+  #combo button.focus { background:var(--raise); }
+  #combo button.current { box-shadow:inset 3px 0 var(--gold); background:var(--raise); font-weight:700; }
+  #combo .empty { padding:8px 12px; font-size:13px; color:var(--sub); }
+
+  /* 拡大表示 */
+  #lightbox { display:none; position:fixed; inset:0; background:var(--backdrop); z-index:10; align-items:center; justify-content:center; cursor:zoom-out; }
+  #lightbox img { max-width:min(94vw,1280px); max-height:84vh; border-radius:2px; }
   #lightbox img.big { width:min(94vw,1280px); height:auto; } /* コマ送りは画面いっぱいに拡大して見る */
   .lbnav { display:none; position:absolute; top:50%; transform:translateY(-50%); width:52px; height:92px;
-    align-items:center; justify-content:center; background:rgba(18,22,28,.72); color:#e9eef5;
-    border:1px solid var(--border); border-radius:10px; font-size:30px; line-height:1; cursor:pointer; }
-  .lbnav:hover { background:rgba(42,50,62,.92); }
+    align-items:center; justify-content:center; background:var(--inset); color:var(--ink);
+    border:1px solid var(--line-strong); border-radius:3px; font-size:30px; line-height:1; padding:0; }
   #lbPrev { left:16px; } #lbNext { right:16px; }
   .lbbar { position:absolute; bottom:14px; display:flex; align-items:center; gap:14px; cursor:default;
-    color:var(--sub); font-size:12px; background:rgba(18,22,28,.72); border:1px solid var(--border);
-    border-radius:10px; padding:6px 14px; }
-  .lbbar button { font-size:11px; padding:4px 10px; }
-  .lbhint { opacity:.7; }
+    color:var(--sub); font-size:13px; background:var(--inset); border:1px solid var(--line-strong);
+    border-radius:3px; padding:6px 14px; }
+  .lbbar #lbCap { color:var(--ink); }
   video { display:none; }
-  #log { font:11px Consolas,monospace; color:var(--sub); white-space:pre-wrap; max-height:140px; overflow-y:auto; margin-top:8px; }
-  /* 初回ガイド */
-  #onboard { display:none; position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:30; align-items:center; justify-content:center; }
-  .onb-card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:22px 26px; max-width:640px; width:92vw; max-height:90vh; overflow-y:auto; }
-  .onb-card h2 { font-size:15px; color:var(--accent); display:flex; align-items:center; margin-bottom:4px; }
-  .onb-card .lead { color:var(--sub); font-size:12px; margin-bottom:16px; }
-  .onb-sec { font-size:12px; font-weight:bold; color:var(--accent); letter-spacing:.5px; margin:14px 0 2px; padding-bottom:4px; border-bottom:1px solid var(--accent-dark); }
-  #onboard .onb-card { max-width:760px; }
-  .onb-step { display:flex; gap:12px; padding:10px 0; border-bottom:1px solid var(--border); }
+
+  /* ---- モーダル（初回ガイド・位置指定・区間の調整・バグ報告） ---- */
+  .modal, #onboard { display:none; position:fixed; inset:0; background:var(--backdrop); z-index:30; align-items:center; justify-content:center; }
+  .onb-card { background:var(--ground); border:1px solid var(--line-strong); border-radius:3px; padding:22px 26px; max-width:640px; width:92vw; max-height:90vh; overflow-y:auto; }
+  .onb-card.w760 { max-width:760px; }
+  .onb-card.w960 { max-width:960px; width:94vw; }
+  .onb-card.w1040 { max-width:1040px; }
+  .onb-card h2 { font-size:18px; display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; margin-bottom:6px; }
+  .onb-card .lead { margin-bottom:16px; line-height:1.7; }
+  .onb-card .lead b { color:var(--ink); }
+  .onb-sec { font-size:15px; font-weight:700; margin:18px 0 0; padding-bottom:6px; border-bottom:1px solid var(--line-strong); }
+  .onb-step { display:flex; gap:14px; padding:11px 0; border-bottom:1px solid var(--line); }
   .onb-step:last-of-type { border-bottom:none; }
-  .onb-step .n { flex:none; width:26px; height:26px; border-radius:50%; border:1px solid var(--accent-dark); color:var(--accent); font-size:13px; font-weight:bold; display:flex; align-items:center; justify-content:center; }
-  .onb-step b { display:block; font-size:13px; margin-bottom:2px; }
-  .onb-step p { color:var(--sub); font-size:12px; line-height:1.6; }
-  .onb-step p b { display:inline; font-size:inherit; margin:0; color:var(--text); } /* 本文中の強調は行を割らない（見出しの b とは別） */
-  .onb-foot { display:flex; align-items:center; gap:12px; margin-top:16px; }
-  .onb-foot .note { color:var(--sub); font-size:11px; }
-  /* ゲーム画面の位置指定 */
-  .rect-stage { position:relative; display:inline-block; line-height:0; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
+  .onb-step .n { flex:none; width:26px; font:800 20px/1.25 var(--num); font-stretch:112%; color:var(--ink); }
+  .onb-step b { display:block; font-size:14px; margin-bottom:2px; }
+  .onb-step p { color:var(--sub); font-size:13px; line-height:1.7; }
+  .onb-step p + p { margin-top:4px; }
+  .onb-step p b { display:inline; font-size:inherit; margin:0; color:var(--ink); } /* 本文中の強調は行を割らない（見出しの b とは別） */
+  .onb-step .btnrow { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .onb-foot { display:flex; align-items:center; gap:12px; margin-top:18px; flex-wrap:wrap; }
+  .onb-foot .note { color:var(--sub); font-size:12px; }
+  /* ゲーム画面の位置指定。選択範囲は金のブラケット */
+  .rect-stage { position:relative; display:inline-block; line-height:0; background:var(--slot); overflow:hidden; }
   .rect-stage canvas { display:block; max-width:100%; cursor:crosshair; }
-  .rect-sel { position:absolute; border:2px solid var(--accent); box-shadow:0 0 0 9999px rgba(0,0,0,.55); pointer-events:none; }
-  .rect-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:10px; font-size:12px; color:var(--sub); }
+  .rect-sel { position:absolute; --bl:18px; --bw:3px; border:1px solid color-mix(in srgb, var(--gold) 55%, transparent); box-shadow:0 0 0 9999px color-mix(in srgb, var(--slot) 60%, transparent); pointer-events:none; }
+  .rect-cols { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .rect-cols > .rect-side { flex:1; min-width:220px; }
+  .rect-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:12px; font-size:13px; color:var(--sub); }
   .rect-row input[type=range] { flex:1; min-width:160px; }
-  .rect-prev { border:1px solid var(--border); border-radius:6px; max-width:100%; display:block; }
-  /* ハイライト生成 */
-  #hlPanel.over { border-color:var(--accent); background:#1a2b22; }
-  #hlBar { height:6px; background:#101a15; border-radius:3px; overflow:hidden; margin-top:6px; }
-  #hlBar div { height:100%; width:0%; background:var(--accent-dark); transition:width .3s; }
-  #hlLog { font:11px Consolas,monospace; color:var(--sub); white-space:pre-wrap; max-height:120px; overflow-y:auto; margin-top:8px; display:none; }
-  .hlopts { display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--sub); margin:10px 0 }
-  .hlopts label { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
-  .hlopts input[type=number] { width:56px; background:#0c130f; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:3px 6px; font-size:12px; }
-  .hlm { background:#101a15; border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin-bottom:10px; }
-  .hlmh { display:flex; align-items:center; gap:10px; margin-bottom:6px; font-size:13px; }
-  .hlmh b { color:var(--accent); }
-  .hlmh .sub { margin:0; }
-  .hlmh button { font-size:11px; padding:3px 9px; }
+  .rect-row label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  .rect-row input[type=number] { width:84px; }
+  .rect-prev { background:var(--slot); max-width:100%; display:block; }
+  #rectPick { margin-bottom:12px; }
+  #rectInfo { margin-top:8px; line-height:1.7; }
+
+  /* ---- ハイライト生成 ---- */
+  #hlPanel.over { background:var(--inset); }
+  .hlopts { display:flex; gap:10px 16px; align-items:center; flex-wrap:wrap; font-size:13px; color:var(--sub); margin:10px 0; }
+  .hlopts label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  .hlopts input[type=number] { width:64px; font-size:14px; padding:4px 8px; }
+  .hlopts select { font-size:14px; padding:4px 8px; }
+  .hlopts b { color:var(--ink); }
+  #hlProg2 { color:var(--ink); }
+  #hlBody { margin-top:6px; border-top:1px solid var(--line); padding-top:10px; }
+  #hlBody > .sub:first-child { margin-bottom:8px; }
+  #hlProgWrap .progrow { display:flex; align-items:center; gap:10px; }
+  #hlProg { flex:1; color:var(--ink); }
+  #hlExportBox { border-top:1px solid var(--line); padding-top:10px; }
+  .hlm { border-top:1px solid var(--line); padding:12px 0 6px; }
+  .hlmh { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; margin-bottom:8px; font-size:13px; }
+  .hlmh b { font-size:16px; }
   .hlmh button:first-of-type { margin-left:auto; }
-  .hlmy { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--sub); margin-left:8px; }
-  .hlmy img { height:30px; border-radius:4px; background:#000; vertical-align:middle; }
-  .hlmy label { display:inline-flex; align-items:center; gap:3px; cursor:pointer; }
+  .hlmy { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--sub); margin-left:8px; }
+  .hlmy img { height:30px; border-radius:2px; background:var(--slot); vertical-align:middle; }
+  .hlmy label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+  .hlwarn { color:var(--flag); }
   /* 対戦相手の行（VSカードの画像＋読めた名前）。画像は名前が読める大きさ（高さ72px≒FHDの0.47倍） */
   .hlwho { display:flex; align-items:center; gap:12px; margin:0 0 8px; flex-wrap:wrap; }
-  .hlwho img { height:72px; border-radius:6px; background:#000; border:1px solid var(--border); }
-  .hlwho .sub { margin:0; font-size:12px; }
-  .hlwho b { color:var(--text); font-weight:bold; }
-  .hlrows { display:grid; grid-template-columns:repeat(auto-fill,minmax(470px,1fr)); gap:6px; }
-  .hlp { display:flex; align-items:center; gap:10px; padding:6px 8px; border:1px solid var(--border); border-radius:8px; opacity:.55; }
-  .hlp.on { opacity:1; border-color:#3a5546; }
-  .hlp img { width:128px; height:72px; object-fit:cover; border-radius:4px; background:#000; cursor:pointer; flex:none; }
-  .hlp .hlpinfo { flex:1; min-width:0; font-size:12px; line-height:1.5; }
-  .hlp .hlpinfo .sub { margin:0; font-size:11px; }
-  .hlp button { font-size:11px; padding:4px 9px; flex:none; }
+  .hlwho img { height:72px; border-radius:2px; background:var(--slot); }
+  .hlwho b { color:var(--ink); }
+  .hlrows { display:grid; grid-template-columns:repeat(auto-fill,minmax(440px,1fr)); gap:6px; }
+  .hlp { display:flex; align-items:center; gap:10px; padding:6px 8px; border:1px solid var(--line); border-radius:3px; opacity:.6; }
+  .hlp.on { opacity:1; border-color:var(--line-strong); background:var(--raise); }
+  .hlp img { width:128px; height:72px; object-fit:cover; border-radius:2px; background:var(--slot); cursor:pointer; flex:none; }
+  .hlp .hlpinfo { flex:1; min-width:0; font-size:13px; line-height:1.55; }
+  .hlp .hlpinfo .sub { font-size:12px; }
+  .hlp button { flex:none; font-size:13px; padding:4px 10px; }
   .hlchk input { width:16px; height:16px; cursor:pointer; }
-  .hlme { color:var(--accent); font-weight:bold; }
-  .hlopp { color:#f2a65a; font-weight:bold; }
-  .hledited { color:#3ba7db; font-size:10px; }
-  .hlscore { font-size:13px; color:var(--text); }
-  .hlscore .hlbig { font-size:17px; }
-  .hledt { color:var(--text); font-weight:bold; }
-  #hlEdTitle { font-size:14px; display:inline-flex; align-items:baseline; gap:8px; }
+  .hlme { color:var(--ink); font-weight:700; }
+  .hlopp { color:var(--sub); font-weight:700; }
+  .hledited { color:var(--edit); font-size:12px; }
+  .hlscore { font-size:13px; color:var(--ink); }
+  .hlscore .hlbig { font:800 17px/1 var(--num); font-stretch:112%; }
+  .hledt { color:var(--ink); font-weight:700; }
+  #hlEdTitle { font-size:14px; display:inline-flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
   #hlEdTitle .hlscore .hlbig { font-size:20px; }
-  #hlStage { position:relative; width:100%; overflow:hidden; background:#000; border-radius:8px; border:1px solid var(--border); }
+  #hlEdTitle .gap { margin-left:10px; }
+  #hlStage { position:relative; width:100%; overflow:hidden; background:var(--slot); }
   #hlVideo { position:absolute; left:0; top:0; display:block; max-width:none; }
-  #hlTl { position:relative; height:38px; background:#0c130f; border:1px solid var(--border); border-radius:6px; margin:10px 0 4px; cursor:pointer; user-select:none; touch-action:none; }
+  /* 区間調整のタイムライン: 黄緑=HUD区間・flag=名前が映る区間・edit=選択 */
+  #hlTl { position:relative; height:38px; background:var(--inset); border:1px solid var(--line); border-radius:2px; margin:10px 0 4px; cursor:pointer; user-select:none; touch-action:none; }
   #hlTl .zone { position:absolute; top:0; bottom:0; }
-  #hlTlOn { background:rgba(46,204,113,.18); }
-  #hlTlDanger, #hlTlIntro { background:rgba(231,76,60,.28); }
-  #hlTlSel { background:rgba(59,167,219,.35); border-top:2px solid #3ba7db; border-bottom:2px solid #3ba7db; }
-  .hlh { position:absolute; top:-4px; bottom:-4px; width:12px; margin-left:-6px; background:#3ba7db; border-radius:3px; cursor:ew-resize; z-index:2; }
-  .hlh::after { content:''; position:absolute; left:5px; top:6px; bottom:6px; width:2px; background:#0c130f; }
-  #hlPlayhead { position:absolute; top:-2px; bottom:-2px; width:2px; margin-left:-1px; background:#fff; z-index:3; pointer-events:none; }
-  .hltlab { display:flex; justify-content:space-between; font-size:10px; color:var(--sub); }
-  .hlctl { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:8px; font-size:12px; color:var(--sub); }
-  .hlctl button { font-size:12px; padding:5px 10px; }
-  .hlctl input[type=number] { width:74px; background:#0c130f; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:4px 6px; font-size:12px; }
+  #hlTlOn { background:color-mix(in srgb, var(--ball) 20%, transparent); }
+  #hlTlDanger, #hlTlIntro { background:color-mix(in srgb, var(--flag) 30%, transparent); }
+  #hlTlSel { background:color-mix(in srgb, var(--edit) 30%, transparent); border-top:2px solid var(--edit); border-bottom:2px solid var(--edit); }
+  .hlh { position:absolute; top:-4px; bottom:-4px; width:12px; margin-left:-6px; background:var(--edit); border-radius:2px; cursor:ew-resize; z-index:2; }
+  .hlh::after { content:''; position:absolute; left:5px; top:6px; bottom:6px; width:2px; background:var(--inset); }
+  #hlPlayhead { position:absolute; top:-2px; bottom:-2px; width:2px; margin-left:-1px; background:var(--ink); z-index:3; pointer-events:none; }
+  .hltlab { display:flex; justify-content:space-between; font-size:12px; color:var(--sub); }
+  .hltlab b { font:600 13px var(--num); font-stretch:112%; color:var(--ink); }
+  .hlctl { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:8px; font-size:13px; color:var(--sub); }
+  .hlctl button { font-size:13px; padding:5px 10px; }
+  .hlctl input[type=number] { width:80px; font-size:14px; padding:4px 8px; }
   .hlctl label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
-  #hlEdWarn { display:none; color:#ff8d80; font-size:11px; margin-top:6px; }
+  .hlctl .gap { margin-left:10px; }
+  .onb-foot .push { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  .onb-foot label { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--sub); cursor:pointer; margin-left:6px; }
+  #hlEdWarn { display:none; color:var(--flag); font-size:13px; margin-top:6px; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
-<h1><span class="rule"></span>SENSEKI SCAN <span id="ver" class="sub"></span><button id="langBtn" style="margin-left:auto; font-size:12px; padding:5px 12px" title="Language / 言語">English</button><button id="rallyBtn" style="margin-left:8px; font-size:12px; padding:5px 12px; display:none" title="ラリー解析の手直し（試作）">ラリー解析</button><button id="helpBtn" style="margin-left:8px; font-size:12px; padding:5px 12px">使い方</button><button id="bugBtn" style="margin-left:8px; font-size:12px; padding:5px 12px">バグ報告</button></h1>
-<p class="sub">マリオテニスフィーバーの対戦録画から戦績を読み取り、SENSEKI FEVER「CSV一括登録」に渡せるCSVを作ります。解析はすべてこのPC内で完結し、動画は送信されません。</p>
-<div class="panel main" id="scanPanel">
-  <div class="secttl"><span class="secnum">1</span><b>戦績を抽出する</b><span class="sub">録画を入れるだけ。解析が終わったら内容を確認してCSVを保存します（全部門を自動識別・複数ファイルまとめてOK）</span></div>
-  <div id="drop">
+<header class="appbar">
+  <img src="../assets/icon.png" alt="">
+  <h1>SENSEKI SCAN</h1><span id="ver" class="ver"></span>
+  <nav><button id="langBtn" title="Language / 言語">English</button><button id="rallyBtn" style="display:none" title="ラリー解析の手直し（試作）">ラリー解析</button><button id="helpBtn">使い方</button><button id="bugBtn">バグ報告</button></nav>
+</header>
+<main class="wrap">
+<p class="lead">マリオテニスフィーバーの対戦録画から戦績を読み取り、SENSEKI FEVER「CSV一括登録」に渡せるCSVを作ります。解析はすべてこのPC内で完結し、動画は送信されません。</p>
+<section class="panel main" id="scanPanel">
+  <div class="secttl"><b>戦績を抽出する</b><span class="sub">録画を入れるだけ。解析が終わったら内容を確認してCSVを保存します（全部門を自動識別・複数ファイルまとめてOK）</span></div>
+  <div id="drop" class="bracket">
     <div id="dropIdle">
       <div class="dropttl">録画ファイル（MP4）をここにドラッグ&ドロップ</div>
       <div class="dropsub">またはクリックしてファイルを選ぶ</div>
@@ -230,38 +361,38 @@
     <div id="dropMsg"></div>
   </div>
   <input type="file" id="file" accept="video/*" multiple hidden>
-  <div class="setrow">
-    <label style="cursor:pointer; display:inline-flex; align-items:center; gap:6px">
-      <input type="checkbox" id="setAutoName" checked>
-      相手名の自動入力<span class="sub" style="margin:0">（過去にCSV保存で確定した名前の画像と照合して補完する）</span>
-    </label>
-    <span class="setsep"></span>
-    <span>ゲーム画面の位置:</span>
-    <b id="gameRectLabel" style="font-size:12px; color:var(--text)">全画面（既定）</b>
-    <button id="gameRectBtn" style="font-size:11px; padding:3px 10px">変更…</button>
-    <span class="sub" style="margin:0">配信レイアウトなどでゲームが画面いっぱいでない録画のとき</span>
-    <span id="gameRectWarn" class="sub" style="margin:0; display:none; color:var(--warn)"></span>
+  <div class="setrows">
+    <div class="setrow">
+      <label class="sk" for="setAutoName">相手名の自動入力</label>
+      <span class="sd">（過去にCSV保存で確定した名前の画像と照合して補完する）</span>
+      <input type="checkbox" class="switch" id="setAutoName" checked>
+    </div>
+    <div class="setrow">
+      <span class="sk">ゲーム画面の位置</span>
+      <span class="sd"><b id="gameRectLabel">全画面（既定）</b><span>配信レイアウトなどでゲームが画面いっぱいでない録画のとき</span><span id="gameRectWarn" class="warntxt" style="display:none"></span></span>
+      <button id="gameRectBtn" class="sm">変更…</button>
+    </div>
   </div>
-</div>
+</section>
 <details class="panel" id="hlPanel">
-  <summary class="secttl"><span class="secnum">2</span><b>ハイライト生成</b><span class="sub">任意・得点シーンを自動で切り抜いてMP4に保存。プレイヤー名が載る画面（ポイント間のスコアバナー・VS・勝敗）は映しません</span><span id="hlSumHint" class="sub hlhint" style="margin:0"></span><span class="disc" aria-hidden="true"></span></summary>
-  <div class="hlopts" style="margin-bottom:6px">
+  <summary class="secttl"><b>ハイライト生成</b><span class="sub">任意・得点シーンを自動で切り抜いてMP4に保存。プレイヤー名が載る画面（ポイント間のスコアバナー・VS・勝敗）は映しません</span><span id="hlSumHint" class="sub hlhint"></span><span class="disc" aria-hidden="true"></span></summary>
+  <div class="hlopts">
     <span>1. 切り抜く区間:</span>
     <label><input type="radio" name="hlType" value="short" checked>得点前 <input type="number" id="hlSec" value="5" min="2" max="20" step="1"> 秒</label>
     <label><input type="radio" name="hlType" value="full">サーブから得点まで（ラリー全体）</label>
     <label><input type="radio" name="hlType" value="match">試合ごと（全ラリーをつなぐ）</label>
   </div>
-  <div class="hlopts" style="margin-top:0">
+  <div class="hlopts">
     <span>2. 録画:</span>
     <button id="hlPick">録画を選ぶ…</button>
     <button id="hlUseLast" style="display:none"></button>
     <span>（このパネルへドロップでも可。区間の種類はあとから変えられます）</span>
     <input type="file" id="hlFile" accept="video/*" hidden>
   </div>
-  <div id="hlBody" style="display:none; margin-top:6px; border-top:1px solid var(--border); padding-top:8px">
-    <div class="sub" style="margin:0 0 6px"><b id="hlFileName" style="color:var(--text)"></b> <span id="hlSummary"></span></div>
+  <div id="hlBody" style="display:none">
+    <div class="sub"><b id="hlFileName"></b> <span id="hlSummary"></span></div>
     <div id="hlProgWrap" style="display:none">
-      <div style="display:flex; align-items:center; gap:10px"><div id="hlProg" class="sub" style="margin:0; flex:1"></div><button id="hlCancel" style="display:none; font-size:11px; padding:3px 10px">中止</button></div>
+      <div class="progrow"><div id="hlProg" class="sub"></div><button id="hlCancel" class="sm" style="display:none">中止</button></div>
       <div id="hlBar"><div></div></div>
     </div>
     <div class="hlopts" id="hlFilterRow" style="display:none">
@@ -270,70 +401,73 @@
       <span>サムネイルか「区間を調整」で1つずつ始点・終点を直せます</span>
     </div>
     <div id="hlList"></div>
-    <div id="hlExportBox" style="display:none; border-top:1px solid var(--border); padding-top:10px">
-      <div class="hlopts" style="margin-top:0">
+    <div id="hlExportBox" style="display:none">
+      <div class="hlopts">
         <span>4. 保存形式:</span>
         <button class="primary" id="hlExportEach">区間ごとに保存（1本ずつ）</button>
         <button class="primary" id="hlExportJoined">1本に繋げて保存</button>
         <label id="hlPerMatchWrap"><input type="checkbox" id="hlPerMatch" checked>繋げるときは試合ごとに分ける</label>
-        <label>つなぎ目: <select id="hlTrans" style="background:#0c130f; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:3px 6px; font-size:12px">
+        <label>つなぎ目: <select id="hlTrans">
           <option value="fade">ディゾルブ（重ねて溶かす）</option>
           <option value="fadeblack">黒フェード</option>
           <option value="wipeleft">ワイプ</option>
           <option value="slideleft">スライド</option>
           <option value="none">なし（カット）</option>
         </select> <input type="number" id="hlTransSec" value="0.3" min="0.2" max="2" step="0.1"> 秒</label>
-        <span id="hlProg2" style="display:none; color:var(--accent)"></span>
+        <span id="hlProg2" style="display:none"></span>
       </div>
-      <div class="hlopts" style="margin-top:0">
-        <span>保存先: <b id="hlOutDir" style="color:var(--text)">未設定（最初の保存時に選びます）</b></span>
-        <button id="hlOutPick" style="font-size:11px; padding:3px 10px">変更…</button>
-        <button id="hlOpenDir" style="display:none; font-size:11px; padding:3px 10px">フォルダを開く</button>
+      <div class="hlopts">
+        <span>保存先: <b id="hlOutDir">未設定（最初の保存時に選びます）</b></span>
+        <button id="hlOutPick" class="sm">変更…</button>
+        <button id="hlOpenDir" class="sm" style="display:none">フォルダを開く</button>
         <label><input type="checkbox" id="hlGuard" checked>名前が映る区間を自動で除外（推奨）</label>
         <label><input type="checkbox" id="hlScale" checked>1440p以上は1080pに縮小</label>
         <label title="読めた相手の名前を「_vs相手名」としてファイル名に入れます（動画そのものには入りません）"><input type="checkbox" id="hlOppName" checked>ファイル名に相手の名前を入れる</label>
         <label><input type="checkbox" id="hlBadge" checked>自分のキャラを表示
-          <select id="hlBadgeMode" style="background:#0c130f; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:3px 6px; font-size:12px">
+          <select id="hlBadgeMode">
             <option value="3">最初の3秒</option><option value="5">最初の5秒</option><option value="always">ずっと</option>
           </select></label>
       </div>
-      <div class="sub" id="hlNameHint" style="margin:0"></div>
+      <div class="sub" id="hlNameHint"></div>
     </div>
     <div id="hlLog"></div>
   </div>
 </details>
 <div class="panel" id="queuePanel" style="display:none">
-  <div id="queue" class="sub"></div>
+  <div id="queue"></div>
 </div>
 <div class="panel" id="progPanel" style="display:none">
-  <div style="display:flex; align-items:center; gap:10px">
-    <div id="progress" style="flex:1">準備中…</div>
-    <button id="logToggle" style="display:none; font-size:11px; padding:3px 10px" title="解析ログの表示/非表示">ログ</button>
+  <div class="progrow">
+    <div id="progress">準備中…</div>
+    <button id="logToggle" class="sm" style="display:none" title="解析ログの表示/非表示">ログ</button>
   </div>
   <div id="bar"><div></div></div>
 </div>
-<div class="panel" id="viewBar" style="display:none; align-items:center; gap:8px; flex-wrap:wrap">
+<div class="panel" id="viewBar" style="display:none">
   <button id="modeSingle">1件ずつ確認</button>
   <button id="modeList">一覧表示</button>
-  <span class="sub" style="margin-bottom:0">1件ずつ確認: Enter / → で次の試合へ・← で前へ</span>
-  <button class="primary" id="exportCsvTop" style="margin-left:auto">CSVを保存</button>
+  <span class="sub">1件ずつ確認: Enter / → で次の試合へ・← で前へ</span>
+  <button id="exportCsvTop">CSVを保存</button>
   <button id="copyCsvTop" title="CSVをクリップボードにコピーします。SENSEKI FEVERの一括登録ページの「クリップボードから読み込む」でそのまま登録できます">CSVをコピー</button>
-  <button id="resetAll" title="読み込んだ解析結果をすべて消します">クリア</button>
+  <button id="resetAll" class="danger" title="読み込んだ解析結果をすべて消します">クリア</button>
 </div>
 <div class="panel" id="startPanel" style="display:none"></div>
 <div id="review"></div>
 <div id="results"></div>
 <div class="panel" id="exportPanel" style="display:none">
-  <button class="primary" id="exportCsv">CSVを保存</button>
-  <button id="copyCsv" style="margin-left:6px" title="ファイルを作らずクリップボード経由でSENSEKI FEVERへ渡せます">CSVをコピー</button>
-  <button id="openFever" style="margin-left:6px">一括登録ページを開く</button>
-  <span class="sub" style="margin-left:8px">「CSVをコピー」→一括登録ページの「クリップボードから読み込む」が最短です。赤枠＝要確認・青枠＝手修正済み</span>
+  <div class="exrow">
+    <span class="sub">「CSVをコピー」→一括登録ページの「クリップボードから読み込む」が最短です。赤枠＝要確認・青枠＝手修正済み</span>
+    <button id="openFever">一括登録ページを開く</button>
+    <button id="copyCsv" title="ファイルを作らずクリップボード経由でSENSEKI FEVERへ渡せます">CSVをコピー</button>
+    <button class="primary" id="exportCsv">CSVを保存</button>
+  </div>
 </div>
-<div id="toast" role="status" aria-live="polite"></div>
 <div class="panel" id="logPanel" style="display:none">
-  <div class="sub" style="margin-bottom:4px">解析ログ</div>
+  <div class="sub">解析ログ</div>
   <div id="log"></div>
 </div>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
 <video id="video" muted preload="auto"></video>
 <div id="combo"></div>
 <div id="lightbox">
@@ -341,42 +475,42 @@
   <img id="lightboxImg">
   <button id="lbNext" class="lbnav" title="次の画像 (→)">&rsaquo;</button>
   <div class="lbbar">
-    <button id="lbPlay">自動再生 (Space)</button>
+    <button id="lbPlay" class="sm">自動再生 (Space)</button>
     <span id="lbCap"></span>
     <span class="lbhint">←/→ で画像送り ／ Esc・背景クリックで閉じる</span>
   </div>
 </div>
 
-<div id="rectmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:30; align-items:center; justify-content:center">
-  <div class="onb-card" style="max-width:1040px">
-    <h2><span class="rule"></span>ゲーム画面の位置</h2>
+<div id="rectmodal" class="modal" style="display:none">
+  <div class="onb-card w1040">
+    <h2>ゲーム画面の位置</h2>
     <p class="lead">配信レイアウトなどでゲームが画面いっぱいに映っていない録画のために、フレームの中で<b>ゲーム画面が占める範囲</b>を指定します。プレビュー上をドラッグしてください。設定は全ファイル共通で保存されます。</p>
-    <div id="rectPick" class="sub" style="margin-bottom:10px">見本にする録画ファイルを選んでください：<input type="file" id="rectFile" accept="video/*" style="font-size:12px"></div>
+    <div id="rectPick" class="sub">見本にする録画ファイルを選んでください：<input type="file" id="rectFile" accept="video/*"></div>
     <div id="rectBody" style="display:none">
-      <div style="display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap">
-        <div class="rect-stage" id="rectStage"><canvas id="rectCanvas"></canvas><div class="rect-sel" id="rectSel" style="display:none"></div></div>
-        <div style="flex:1; min-width:220px">
-          <div class="sub" style="margin:0 0 4px">切り出し結果（この絵が解析にかかります）</div>
+      <div class="rect-cols">
+        <div class="rect-stage" id="rectStage"><canvas id="rectCanvas"></canvas><div class="rect-sel bracket" id="rectSel" style="display:none"></div></div>
+        <div class="rect-side">
+          <div class="sub">切り出し結果（この絵が解析にかかります）</div>
           <canvas id="rectPreview" class="rect-prev" width="320" height="180"></canvas>
-          <div class="sub" id="rectInfo" style="margin-top:8px; line-height:1.7"></div>
+          <div class="sub" id="rectInfo"></div>
         </div>
       </div>
       <div class="rect-row">
         <span>フレーム</span><input type="range" id="rectSeek" min="0" max="1000" value="300">
-        <label style="cursor:pointer; display:inline-flex; align-items:center; gap:5px"><input type="checkbox" id="rectSnap" checked>16:9に合わせる</label>
+        <label><input type="checkbox" id="rectSnap" checked>16:9に合わせる</label>
       </div>
       <div class="rect-row">
         <span>数値で指定(px)</span>
-        <label>X<input type="number" id="rectX" style="width:74px; margin-left:4px"></label>
-        <label>Y<input type="number" id="rectY" style="width:74px; margin-left:4px"></label>
-        <label>幅<input type="number" id="rectW" style="width:84px; margin-left:4px"></label>
-        <label>高<input type="number" id="rectH" style="width:84px; margin-left:4px"></label>
-        <button id="rectApplyNum" style="font-size:12px; padding:4px 10px">反映</button>
+        <label>X<input type="number" id="rectX"></label>
+        <label>Y<input type="number" id="rectY"></label>
+        <label>幅<input type="number" id="rectW"></label>
+        <label>高<input type="number" id="rectH"></label>
+        <button id="rectApplyNum" class="sm">反映</button>
         <span>OBSのゲームソースの位置・サイズをそのまま入れられます（一番正確）</span>
       </div>
       <div class="rect-row">
-        <button id="rectAuto" style="font-size:12px; padding:4px 10px">自動検出</button>
-        <button id="rectFull" style="font-size:12px; padding:4px 10px">全画面に戻す</button>
+        <button id="rectAuto" class="sm">自動検出</button>
+        <button id="rectFull" class="sm">全画面に戻す</button>
         <span id="rectAutoMsg"></span>
       </div>
     </div>
@@ -387,10 +521,10 @@
     </div>
   </div>
 </div>
-<div id="hlmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.75); z-index:30; align-items:center; justify-content:center">
-  <div class="onb-card" style="max-width:960px; width:94vw">
-    <h2><span class="rule"></span>区間の調整 <span id="hlEdTitle" class="sub" style="margin:0 0 0 8px; font-weight:normal"></span></h2>
-    <p class="lead" style="margin-bottom:10px">緑＝HUDが出ている区間（ラリー）・赤＝プレイヤー名が映る区間（ポイント間のスコアバナー／勝敗画面／試合開始直後のVS画面の残像）。青いハンドルをドラッグするか、再生しながら「開始をここに／終了をここに」で決めます。</p>
+<div id="hlmodal" class="modal" style="display:none">
+  <div class="onb-card w960">
+    <h2>区間の調整 <span id="hlEdTitle" class="sub"></span></h2>
+    <p class="lead">緑＝HUDが出ている区間（ラリー）・赤＝プレイヤー名が映る区間（ポイント間のスコアバナー／勝敗画面／試合開始直後のVS画面の残像）。青いハンドルをドラッグするか、再生しながら「開始をここに／終了をここに」で決めます。</p>
     <div id="hlStage"><video id="hlVideo" preload="auto"></video></div>
     <div id="hlTl">
       <div class="zone" id="hlTlOn"></div><div class="zone" id="hlTlDanger"></div><div class="zone" id="hlTlIntro"></div><div class="zone" id="hlTlSel"></div>
@@ -401,39 +535,39 @@
     <div class="hlctl">
       <label><input type="radio" name="hlWhich" id="hlWhichShort" checked>得点前の数秒</label>
       <label><input type="radio" name="hlWhich" id="hlWhichFull">ラリー全体</label>
-      <span style="margin-left:8px">開始 <input type="number" id="hlS" step="0.1"> 終了 <input type="number" id="hlE" step="0.1"> 秒（長さ <b id="hlLen"></b>）</span>
+      <span class="gap">開始 <input type="number" id="hlS" step="0.1"> 終了 <input type="number" id="hlE" step="0.1"> 秒（長さ <b id="hlLen"></b>）</span>
     </div>
     <div class="hlctl">
       <button id="hlM1" title="1秒戻す (Shift+←)">-1s</button><button id="hlM01" title="0.1秒戻す (←)">-0.1s</button>
-      <button id="hlPlayRange" class="primary" title="区間を再生 (Space)">区間を再生 / 停止</button>
+      <button id="hlPlayRange" title="区間を再生 (Space)">区間を再生 / 停止</button>
       <button id="hlP01" title="0.1秒進める (→)">+0.1s</button><button id="hlP1" title="1秒進める (Shift+→)">+1s</button>
-      <button id="hlSetS" style="margin-left:10px">開始をここに</button><button id="hlSetE">終了をここに</button>
-      <button id="hlAuto" style="margin-left:10px">自動に戻す</button>
+      <button id="hlSetS" class="gap">開始をここに</button><button id="hlSetE">終了をここに</button>
+      <button id="hlAuto" class="gap">自動に戻す</button>
     </div>
     <div id="hlEdWarn"></div>
     <div class="onb-foot">
       <button class="primary" id="hlEdOk">この区間で決定</button><button id="hlEdCancel">キャンセル (Esc)</button>
-      <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--sub); cursor:pointer; margin-left:6px"><input type="checkbox" id="hlEdInc">この区間を保存する</label>
-      <span style="margin-left:auto; display:flex; gap:6px; align-items:center">
+      <label><input type="checkbox" id="hlEdInc">この区間を保存する</label>
+      <span class="push">
         <button id="hlEdPrev" title="前のポイント (PageUp)・いまの区間は決定して移ります">&lsaquo; 前のポイント</button>
         <button id="hlEdNext" title="次のポイント (PageDown)・いまの区間は決定して移ります">次のポイント &rsaquo;</button>
       </span>
     </div>
   </div>
 </div>
-<div id="bugmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:30; align-items:center; justify-content:center">
+<div id="bugmodal" class="modal" style="display:none">
   <div class="onb-card">
-    <h2><span class="rule"></span>バグ報告</h2>
+    <h2>バグ報告</h2>
     <p class="lead">読み取りの誤り・未対応の画面などを見つけたら、以下の手順で報告をお願いします。</p>
     <div class="onb-step"><span class="n">1</span><div>
       <b>レポートを保存</b>
       <p>アプリのバージョンと解析ログをテキストファイルに保存します（動画・個人情報は含まれません）。</p>
-      <button id="bugSave" style="margin-top:6px">レポートを保存</button>
+      <div class="btnrow"><button id="bugSave">レポートを保存</button></div>
     </div></div>
     <div class="onb-step"><span class="n">2</span><div>
       <b>レポートを添えて連絡</b>
       <p>症状の説明とあわせて、どちらかへ送ってください。該当区間の録画も共有できると原因特定が早くなります。</p>
-      <div style="display:flex; gap:8px; margin-top:6px">
+      <div class="btnrow">
         <button id="bugGithub">GitHubで報告</button>
         <button id="bugContact">作者への連絡先</button>
       </div>
@@ -443,8 +577,8 @@
 </div>
 
 <div id="onboard">
-  <div class="onb-card">
-    <h2><span class="rule"></span>SENSEKI SCAN の使い方</h2>
+  <div class="onb-card w760">
+    <h2>SENSEKI SCAN の使い方</h2>
     <p class="lead">対戦録画から戦績CSVを自動抽出します（メイン機能）。おまけで得点シーンのハイライト動画も作れます。解析はすべてこのPC内で完結し、動画がアップロードされることはありません。</p>
 
     <div class="onb-sec">1. 戦績を抽出する（録画 → CSV → SENSEKI FEVER）</div>
@@ -565,6 +699,8 @@ function log(m) { window.A.log.push(m); $('log').textContent = window.A.log.join
 function setProgress(msg, ratio) {
   $('progress').textContent = msg;
   if (ratio != null) $('bar').firstElementChild.style.width = (ratio * 100).toFixed(1) + '%';
+  // 走査線（バー先端の金の縦線）は読み取りの途中だけ出す
+  if (ratio != null) $('bar').classList.toggle('scan', ratio > 0 && ratio < 1);
 }
 
 // ---- テンプレート読み込み（同梱辞書＋ユーザー辞書をメインプロセスがマージ済み） ----
@@ -678,8 +814,8 @@ function rmRenderSel() {
   $('rectY').value = Math.round(s.ry * v.videoHeight);
   $('rectW').value = pw; $('rectH').value = ph;
   const ar = (pw / ph).toFixed(3);
-  const warn = pw < 1280 ? `<br><span style="color:var(--warn)">${t('ゲーム画面が横{0}px＝1280px未満です。文字が小さくなるぶん認識精度が落ちます', pw)}</span>` : '';
-  const arWarn = Math.abs(pw / ph - 16 / 9) > 0.02 ? `<br><span style="color:var(--warn)">${t('16:9から外れています（ゲーム画面は必ず16:9です）')}</span>` : '';
+  const warn = pw < 1280 ? `<br><span class="warntxt">${t('ゲーム画面が横{0}px＝1280px未満です。文字が小さくなるぶん認識精度が落ちます', pw)}</span>` : '';
+  const arWarn = Math.abs(pw / ph - 16 / 9) > 0.02 ? `<br><span class="warntxt">${t('16:9から外れています（ゲーム画面は必ず16:9です）')}</span>` : '';
   $('rectInfo').innerHTML = t('{0}<br>実ピクセル {1} x {2}（縦横比 {3} / 16:9=1.778）', fmtRect(s), pw, ph, ar) + arWarn + warn;
 }
 function rmSetSel(s) { RM.sel = s; rmRenderSel(); }
@@ -1053,10 +1189,10 @@ function renderStartPanel() {
   const srcLabel = { name: t('ファイル名の日時から'), mtime: t('ファイルの更新日時から推定（ダウンロードした動画だと合いません）'), manual: t('手入力') };
   const toLocal = d => d && !isNaN(d.getTime()) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '';
   el.style.display = 'block';
-  el.innerHTML = `<div class="sub" style="margin-bottom:6px">${t('録画の開始日時（各試合の日時はここに試合開始位置を足したもの。違っていたら直して「適用」）')}</div>` + names.map(n => {
+  el.innerHTML = `<div class="sub">${t('録画の開始日時（各試合の日時はここに試合開始位置を足したもの。違っていたら直して「適用」）')}</div>` + names.map(n => {
     const v = VIDEO_START[n];
-    const warn = v.source === 'mtime' ? ` <span style="color:var(--warn)">${t('要確認')}</span>` : '';
-    return `<div class="startrow" data-video="${esc(n)}"><b>${esc(n)}</b><input type="datetime-local" value="${toLocal(v.start)}" step="60"><button data-act="apply">${t('適用')}</button><span class="sub" style="margin:0">${srcLabel[v.source] || t('不明')}${warn}</span></div>`;
+    const warn = v.source === 'mtime' ? ` <b class="warntxt">${t('要確認')}</b>` : '';
+    return `<div class="startrow" data-video="${esc(n)}"><b>${esc(n)}</b><input type="datetime-local" value="${toLocal(v.start)}" step="60"><button class="sm" data-act="apply">${t('適用')}</button><span class="sub">${srcLabel[v.source] || t('不明')}${warn}</span></div>`;
   }).join('');
 }
 $('startPanel').addEventListener('click', e => {
@@ -1918,6 +2054,8 @@ function comboSources() {
 const EDIT_KEYS = ['playedAt', 'mode', 'myChar', 'partnerChar', 'partnerName', 'oppChar', 'oppName',
   'opp2Char', 'opp2Name', 'myRacket', 'partnerRacket', 'oppRacket', 'opp2Racket', 'court', 'myScore', 'oppScore', 'result',
   'ratingBefore', 'ratingAfter', 'connection'];
+// スコア・レート・回線の入力は Archivo の数字で大きく見せる（見た目だけ）
+const NUM_KEYS = new Set(['myScore', 'oppScore', 'ratingBefore', 'ratingAfter', 'connection']);
 function snapshotOrig(m) {
   m._orig = {};
   for (const k of EDIT_KEYS) m._orig[k] = m[k] ?? '';
@@ -1931,15 +2069,20 @@ function field(m, key, label, value, opts = {}) {
     : m.autoName && m.autoName[key] ? `<span class="autofix">${t('[自動入力]')}</span>` : '';
   const cropList = opts.crops ? opts.crops.filter(Boolean) : (opts.crop ? [opts.crop] : []);
   const imgS = cropList.map(c => `<img class="${opts.crops ? 'fieldcrop' : 'namecrop'}" src="${c}" data-zoom>`).join('');
+  // 色だけで伝えないよう、ラベルの右に状態の文字を出す（表示は .field.flag / .edited で切り替わる＝markEdited が class を付け替えても追従する）
+  const st = `<em class="st st-flag">${t('要確認')}</em><em class="st st-edit">${t('手修正')}</em>`;
+  const cls2 = cls + (NUM_KEYS.has(key) ? ' num' : '');
+  // 証拠画像は --slot の下地にまとめる（要確認の欄だけ金のブラケットが付く）
+  const wrapImgs = html => html ? `<div class="crops bracket">${html}</div>` : '';
   if (opts.select) {
     const options = opts.select.map(o => `<option value="${o}" ${String(o) === String(value) ? 'selected' : ''}>${I18N.disp(key === 'mode' ? 'mode' : 'raw', o)}</option>`).join('');
-    return `<div class="field${cls}"><label>${label}${auto}</label>${imgS}<select id="${id}" data-n="${m.n}" data-key="${key}">${options}</select></div>`;
+    return `<div class="field${cls2}"><label>${label}${auto}${st}</label>${wrapImgs(imgS)}<select id="${id}" data-n="${m.n}" data-key="${key}">${options}</select></div>`;
   }
-  const img = imgS + (opts.extra || '');
+  const img = wrapImgs(imgS + (opts.extra || ''));
   const combo = opts.combo ? ` data-combo="${opts.combo}" autocomplete="off" spellcheck="false"` : '';
   // キャラ/コート/ラケットは画面では英語表記（CSV の値＝m[key] は日本語の正準値のまま。onFieldInput で戻す）
   const shown = opts.combo && opts.combo !== 'name' ? I18N.disp(opts.combo, value) : value;
-  return `<div class="field${cls}"><label>${label}${auto}</label>${img}<input id="${id}" data-n="${m.n}" data-key="${key}" value="${shown ?? ''}" placeholder="${opts.ph ?? ''}"${combo}></div>`;
+  return `<div class="field${cls2}"><label>${label}${auto}${st}</label>${img}<input id="${id}" data-n="${m.n}" data-key="${key}" value="${shown ?? ''}" placeholder="${opts.ph ?? ''}"${combo}></div>`;
 }
 
 // 入力された名前を、名前画像が一致する（nameSigScore>=0.90）他試合の未入力/自動入力欄へ転記する。
@@ -1964,7 +2107,10 @@ function propagateName(src, key) {
       if (inp) {
         inp.value = name;
         const lb = inp.closest('.field').querySelector('label');
-        if (lb && !lb.querySelector('.autofix')) lb.insertAdjacentHTML('beforeend', `<span class="autofix">${t('[自動入力]')}</span>`);
+        if (lb && !lb.querySelector('.autofix')) {
+          const html = `<span class="autofix">${t('[自動入力]')}</span>`, st = lb.querySelector('.st');
+          if (st) st.insertAdjacentHTML('beforebegin', html); else lb.insertAdjacentHTML('beforeend', html);
+        }
       }
     }
   }
@@ -2034,7 +2180,10 @@ function imgLabel(el) {
   const fc = el.closest('figure') && el.closest('figure').querySelector('figcaption');
   if (fc) return fc.textContent.trim();
   const lb = el.closest('.field') && el.closest('.field').querySelector('label');
-  return lb ? lb.textContent.replace(t('[自動補正]'), '').replace(t('[自動入力]'), '').trim() : '';
+  if (!lb) return '';
+  const c = lb.cloneNode(true); // 状態の文字（要確認/手修正）と自動補正の印はキャプションに入れない
+  c.querySelectorAll('.st, .autofix').forEach(e => e.remove());
+  return c.textContent.trim();
 }
 
 setInterval(() => {
@@ -2084,7 +2233,7 @@ function racketCrops(m, side) {
 function myRowHtml(m) {
   const d = m._dbl; if (!m.isDoubles || !d) return '';
   const btn = r => `<button class="rowbtn${d.row === r ? ' on' : ''}" data-myrow="${r}" data-n="${m.n}"><span>${t(r === 1 ? '上の行が自分' : '下の行が自分')}</span><img src="${d.names[r - 1].crop}"></button>`;
-  return `<div class="field myrow${m.flags.myRow ? ' flag' : ''}"><label>${t('自分の行（左列のどちらが自分か）')}${d.decided ? '' : `<span class="autofix">${t('[未判定]')}</span>`}</label><div class="rowbtns">${btn(1)}${btn(2)}</div></div>`;
+  return `<div class="field myrow${m.flags.myRow ? ' flag' : ''}"><label>${t('自分の行（左列のどちらが自分か）')}${d.decided ? '' : `<span class="autofix">${t('[未判定]')}</span>`}<em class="st st-flag">${t('要確認')}</em></label><div class="rowbtns">${btn(1)}${btn(2)}</div></div>`;
 }
 
 function matchCard(m) {
@@ -2181,7 +2330,7 @@ function renderList() {
   $('review').innerHTML = '';
   $('results').innerHTML = matches.map(m => `
     <div class="match">
-      <h3>${t('試合 {0}', m.n)} <span style="color:var(--sub);font-weight:normal">${t('｜ {0} ｜ 赤枠＝要確認・青枠＝手修正済み・画像クリックで拡大', m.video ?? '')}</span></h3>
+      <h3>${t('試合 {0}', m.n)} <span class="sub">${t('｜ {0} ｜ 赤枠＝要確認・青枠＝手修正済み・画像クリックで拡大', m.video ?? '')}</span></h3>
       ${matchCard(m)}
     </div>`).join('');
   bindMatchEvents($('results'));
@@ -2204,17 +2353,17 @@ function renderReview() {
     <div class="match single">
       <div class="revnav">
         <button id="revPrev" ${reviewIdx === 0 ? 'disabled' : ''}>${t('← 前へ (←)')}</button>
-        <span class="pos">${t('試合 {0} / {1}', reviewIdx + 1, matches.length)}</span>
-        <button id="revNext" class="primary" ${last ? 'disabled' : ''}>${t(last ? '最後の試合です' : '確認OK・次へ (Enter / →)')}</button>
+        <span class="pos" title="${t('試合 {0} / {1}', reviewIdx + 1, matches.length)}"><b>${reviewIdx + 1}</b><small>${t('/ {0} 試合', matches.length)}</small></span>
         <div class="dots">${dots}</div>
-        <span class="sub" style="margin-left:auto;margin-bottom:0">${m.video ?? ''}</span>
+        <span class="file" title="${esc(m.video ?? '')}">${m.video ?? ''}</span>
+        <button id="revNext" class="primary" ${last ? 'disabled' : ''}>${t(last ? '最後の試合です' : '確認OK・次へ (Enter / →)')}</button>
       </div>
-      <div class="chips">
+      <div class="status">
         ${flagKeys.length
-          ? `<span class="chip warn">${t('要確認 {0}件: {1}', flagKeys.length, flagKeys.map(k => t(FIELD_LABELS[k] || k)).join(t(' ／ ')))}</span>`
-          : `<span class="chip ok">${t('要確認なし')}</span>`}
-        ${editKeys.length ? `<span class="chip ok">${t('手修正 {0}件', editKeys.length)}</span>` : ''}
-        <span class="chip">${t('赤枠=要確認 ／ 青枠=手修正 ／ 画像クリックで拡大')}</span>
+          ? `<span class="w">${t('要確認 {0}件: {1}', flagKeys.length, flagKeys.map(k => t(FIELD_LABELS[k] || k)).join(t(' ／ ')))}</span>`
+          : `<span class="ok">${t('要確認なし')}</span>`}
+        ${editKeys.length ? `<span class="e">${t('手修正 {0}件', editKeys.length)}</span>` : ''}
+        <span>${t('赤枠=要確認 ／ 青枠=手修正 ／ 画像クリックで拡大')}</span>
       </div>
       ${matchCardPaired(m)}
     </div>`;
@@ -2529,7 +2678,8 @@ function enqueue(fileList) {
 
 function renderQueue() {
   $('queuePanel').style.display = fileQueue.length || processing ? 'block' : 'none';
-  $('queue').textContent = fileQueue.length ? t('待機中: {0}', fileQueue.map(f => f.name).join(' / ')) : '';
+  // 罫で区切った行: ファイル名と状態
+  $('queue').innerHTML = fileQueue.map(f => `<div class="qrow"><span class="qname">${esc(f.name)}</span><span class="qstate">${t('待機中')}</span></div>`).join('');
 }
 
 async function processQueue() {
