@@ -46,7 +46,45 @@ window.addEventListener("error", e => progress("error", { msg: String(e.message)
     const t0 = performance.now();
     await w.analyzeFile(file);
     clearInterval(tick);
+    // matches は index.html のトップレベル let。iframe の eval からは見える（試合ごとの内部値の診断と「教える」に使う）
+    const M = w.eval('matches');
+    // --teach: 本人が確かめた正しい値を確認UIの欄へ入れ、CSV保存と同じ収穫(harvestNames/harvestTemplates)を走らせる。
+    // SQL で直接登録する運用だと確認UIを通らず名前・文字・キャラ・コートの辞書が育たない（2026-12-06 判明）ので、その穴埋め
+    let userdata = null, taught = null;
+    if (q.get('teach')) {
+      const teach = await (await fetch('/__teach')).json(); // {"試合番号": {"oppName": "...", "court": "...", "oppChar": "..."}}
+      taught = [];
+      const setField = (n, key, val) => {
+        const el = w.document.querySelector(`[data-n="${n}"][data-key="${key}"]`);
+        const m = M.find(x => x.n === +n);
+        if (!m) { taught.push(`m${n} 試合なし`); return; }
+        if (el) {
+          el.value = val;
+          el.dispatchEvent(new w.Event('input', { bubbles: true }));
+        } else {
+          // 確認画面に今出ていない試合（1件ずつ表示など）は欄が無いので、onFieldInput と同じことを試合の値に直接する
+          m[key] = val;
+          if (m.autoName) delete m.autoName[key];
+          (m.edited ??= {})[key] = String(val) !== String(m._orig ? m._orig[key] ?? '' : '');
+          if (['oppName', 'partnerName', 'opp2Name'].includes(key)) w.propagateName(m, key);
+        }
+        taught.push(`m${n}:${key}=${m ? m[key] : '?'}`);
+      };
+      // 2回入れる: 1回目の名前転記(propagateName)が後の試合の欄を自動入力で埋めても、2回目で手入力として確定させる
+      for (let pass = 0; pass < 2; pass++) for (const [n, kv] of Object.entries(teach)) for (const [key, val] of Object.entries(kv)) setField(n, key, val);
+      taught = [...new Set(taught)];
+      w.harvestNames();
+      await w.harvestTemplates();
+      userdata = {};
+      for (const k of ['names-user', 'chars-user', 'templates-user']) userdata[k] = w.localStorage.getItem('sc_' + k);
+    }
+    const cropsOf = new Set((q.get('crops') || '').split(',').filter(Boolean).map(Number));
     await post({
+      matches: M.map(m => ({ n: m.n, vsT0: m._vsT0, court: m.court, courtConf: m.courtConf, myChar: m.myChar, myCharConf: m.myCharConf,
+        oppChar: m.oppChar, oppCharConf: m.oppCharConf, oppName: m.oppName, autoName: m.autoName,
+        flags: Object.keys(m.flags || {}).filter(k => m.flags[k]), iconVecs: m._iconVecs,
+        ...(cropsOf.has(m.n) ? { vsFrame: m.crops && m.crops.vsFrame } : {}) })),
+      taught, userdata,
       ok: true, sec: +((performance.now() - t0) / 1000).toFixed(1),
       log: w.document.getElementById('logPanel').innerText,
       csv: w.buildCsvText(),

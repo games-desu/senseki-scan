@@ -905,7 +905,28 @@ function ocrName(band) {
   if (!SETTINGS.autoName || !band || !CHARS.glyphs.length) return null;
   const r = V.readName(band, CHARS.glyphs, 0.90);
   if (!r || !r.text || [...r.text].length > 10) return null;
-  return { name: r.text, s: r.conf, ocr: true };
+  return { name: fixIl(r.text), s: r.conf, ocr: true };
+}
+
+// 名前バナーの字体では英大文字の I と小文字の l が同じ形で、文字照合ではどちらにも転ぶ。
+// 語の先頭（前が英字でなく、後ろが英字）は I、隣が英大文字なら I、隣が英小文字なら l に寄せる
+// （例 AIRuka。本人の判断「AとRが大文字だからアイの大文字」2026-12-06）。両隣が無い・大小が混在のときは読んだままにする
+function fixIl(text) {
+  const src = [...text], cs = [...src];
+  const up = c => /^[A-Z]$/.test(c || ''), low = c => /^[a-z]$/.test(c || '');
+  const isIl = c => c === 'I' || c === 'l';
+  for (let i = 0; i < src.length; i++) {
+    if (!isIl(src[i])) continue;
+    // 隣も I/l のとき（ll・Il）はその字では決めず、さらに外側を見る
+    let j = i - 1; while (j >= 0 && isIl(src[j])) j--;
+    let k = i + 1; while (k < src.length && isIl(src[k])) k++;
+    const a = src[j], b = src[k], wordStart = j === i - 1 && !up(a) && !low(a);
+    if (wordStart && (up(b) || low(b))) { cs[i] = 'I'; continue; }
+    const U = up(a) || up(b), L = low(a) || low(b);
+    if (U && !L) cs[i] = 'I';
+    else if (L && !U) cs[i] = 'l';
+  }
+  return cs.join('');
 }
 
 function nameFromSig(sig) {
