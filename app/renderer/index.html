@@ -1402,6 +1402,7 @@ async function analyze() {
         // win/スコア反転の無警告誤り・2026-08-28）→ ミラー戦扱いにしてレート増減で確定（不能ならフラグ）
         else mirror = true;
         m._w = { s1, s2, winnerRow, mirror };
+        m._panel = { i1: [i1.name, +i1.score.toFixed(3)], i2: [i2.name, +i2.score.toFixed(3)], mirror, myRow }; // 診断用（自分の行の決まり方）
         if (!mirror) {
           const mine = myRow === 1 ? s1 : s2, opp = myRow === 1 ? s2 : s1;
           m.myScore = mine.value; m.oppScore = opp.value;
@@ -1435,8 +1436,11 @@ async function analyze() {
           if (oppS.value == null || oppS.autoFixed || oppS.suspect) m.flags.oppScore = true;
           if (mineS.autoFixed) (m.auto ??= {}).myScore = true;
           if (oppS.autoFixed) (m.auto ??= {}).oppScore = true;
-          // ダブルスはレート増減が確かなら信頼。シングルスのミラー戦は必ず目視確認
-          if (!m.isDoubles || m.flags.ratingBefore || m.flags.ratingAfter) m.flags.result = true;
+          // ダブルスはレート増減が確かなら信頼。シングルスの本物のミラー戦（同キャラ対戦）は必ず目視確認。
+          // 別キャラなのにパネルのアイコンが自キャラに当たらずここへ来た試合は、勝敗はレート増減で確かなので要確認にしない
+          // （12/06 の配信録画で 14 試合中 5 試合がこれで「勝敗」要確認になり、すべて正しかった・2026-12-07）
+          const sameChar = String(m.myChar || '').split(':')[0] === String(m.oppChar || '').split(':')[0];
+          if ((!m.isDoubles && sameChar) || m.flags.ratingBefore || m.flags.ratingAfter) m.flags.result = true;
         } else {
           m.myScore = null; m.oppScore = null; m.result = '';
           m.flags.myScore = m.flags.oppScore = m.flags.result = true;

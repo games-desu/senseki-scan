@@ -82,7 +82,8 @@ window.addEventListener("error", e => progress("error", { msg: String(e.message)
     await post({
       matches: M.map(m => ({ n: m.n, vsT0: m._vsT0, court: m.court, courtConf: m.courtConf, myChar: m.myChar, myCharConf: m.myCharConf,
         oppChar: m.oppChar, oppCharConf: m.oppCharConf, oppName: m.oppName, autoName: m.autoName,
-        flags: Object.keys(m.flags || {}).filter(k => m.flags[k]), iconVecs: m._iconVecs,
+        flags: Object.keys(m.flags || {}).filter(k => m.flags[k]), iconVecs: m._iconVecs, panel: m._panel,
+        nameSig: m._nameSigs && m._nameSigs.oppName, courtVec: m._courtVec,
         ...(cropsOf.has(m.n) ? { vsFrame: m.crops && m.crops.vsFrame } : {}) })),
       taught, userdata,
       ok: true, sec: +((performance.now() - t0) / 1000).toFixed(1),
