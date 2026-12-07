@@ -120,6 +120,7 @@
   #landTxt { flex:1 1 200px; min-width:0; display:flex; flex-direction:column; gap:10px; font-size:13px; line-height:1.6; }
 
   #empty { display:none; text-align:center; padding:60px 20px; color:var(--sub); line-height:1.9; }
+  .betanote { margin:0 0 14px; padding:8px 12px; background:var(--inset); border-left:3px solid var(--flag); color:var(--ink); font-size:13px; line-height:1.6; }
 </style>
 </head>
 <body>
@@ -129,6 +130,7 @@
   <select id="fileSel" aria-label="保存ファイル"></select>
   <span class="sub" id="status"></span>
 </header>
+<p class="betanote" role="note">[β版] ラリー解析は試作段階です。打点と球種は自動判定で、見逃し・余分・球種の誤りがまだ多く出ます。FHD 60fps の録画が前提で、解析には1本20分ほどかかります。結果は手直ししてから使ってください。</p>
 
 <div id="empty">
   ラリー解析の保存ファイルがまだありません。<br>
