@@ -9,9 +9,11 @@
 // 出力: <out>/points.json（ポイント一覧＋各ポイントのイベント）・<out>/p<idx>.json（rally-node の生結果）
 const fs = require('fs');
 const path = require('path');
-const { analyze } = require('./rally-node.js');
+const { analyze, loadModules } = require('./rally-node.js');
 const HL = require('./highlight-node.js');
 const FB = require('./fever-banners-node.js');
+const RallyModel = require('./rally-model.js');
+const { findFfmpeg, videoSize, notFhd60 } = require('./shotcolor.js');
 
 async function loadPoints(video, pointsFile, onProgress) {
   if (pointsFile && fs.existsSync(pointsFile)) {
@@ -54,6 +56,38 @@ function applyFever(rally, banners, t0, t1) {
   }
 }
 
+// 仕上げ（2026-12-25 ident）: 全部のポイントを解析し終えてから、録画の音と色の票を合わせて打点・側・球種を決め直す（tools/rally-model.js）。
+// 音のずれ（録画によって音声が 10 秒遅れていることがある）は試合全体の打点を使って推定するので、ポイントごとではなく最後にまとめて掛ける。
+// 決め直す前の並びは p<idx>.json の rally0 に残す（掛け直しと比較のため）。RALLYMODEL=0 で外せる。
+// 学習に使った録画がすべて FHD 60fps なので、それ以外の録画には掛けない（今までの結果のまま）。
+async function polish({ video, outDir, idxs, votes, banners, onStep }) {
+  const model = RallyModel.loadModel(); if (!model) return { skipped: 'no-model' };
+  const ff = findFfmpeg(), mods = loadModules(), P = [], out = {}, step = done => onStep && onStep({ done, total: idxs.length });
+  step(0);
+  for (const i of idxs) {
+    const r = JSON.parse(fs.readFileSync(path.join(outDir, `p${i}.json`), 'utf8')), V = votes ? await votes(i, r) : await RallyModel.votes(video, r, ff);
+    P.push({ i, r, V, base: { ...r, rally: r.rally0 || r.rally || [] } });     // 票が作れなかったポイント（V 無し）は今までの結果のまま
+  }
+  // 音のずれは、映像だけで決め直した打点と照合して推定する（今までの検出のままより打点が正確で、短い録画でも決まる）
+  const seen = P.map(p => p.V && RallyModel.apply(model, p.base, { A: null, V: p.V, mods }));
+  let A = null, lag = null;
+  try {
+    const raw = await RallyModel.decodeAudio(video, ff);
+    lag = RallyModel.audioLag(model, raw, P.flatMap((p, k) => (seen[k] || p.base.rally).map(h => h.t))); if (lag.lag != null) A = RallyModel.shifted(raw, lag.lag);
+  } catch (e) { lag = { error: String(e && e.message || e) }; }                 // 音声の無い録画など。映像だけの結果を使う
+  for (let k = 0; k < P.length; k++) {
+    const { i, r, V, base } = P[k], rally = V && (A ? RallyModel.apply(model, base, { A, V, mods }) : seen[k]);
+    if (rally) {
+      if (banners) applyFever(rally, banners, r.t0, r.t1);
+      r.rally = rally; r.model = { audio: !!A, lag: A ? lag.lag / 100 : null }; fs.writeFileSync(path.join(outDir, `p${i}.json`), JSON.stringify(r, null, 1));
+    }
+    out[i] = r; step(k + 1);
+  }
+  return { audio: !!A, lag, points: out };
+}
+
+const rallyRow = rally => (rally || []).map(h => ({ t: h.t, side: h.side, cls: h.cls, src: h.src, serve: !!h.serve, suspect: h.suspect || null, from: h.from, land: h.land, racket: h.racket, clsColor: h.clsColor, apex: h.apex, apexTrail: h.apexTrail, p: h.p }));
+
 async function run(opts) {
   const { video } = opts;
   const name = path.basename(video).replace(/\.[^.]+$/, '').replace(/[^0-9A-Za-z_-]+/g, '_');
@@ -72,31 +106,7 @@ async function run(opts) {
   const pointsFile = path.join(outDir, 'points.json');
   const prevPoints = fs.existsSync(pointsFile) ? (JSON.parse(fs.readFileSync(pointsFile, 'utf8')).points || []) : [];
   const summary = [];
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i];
-    if (only && !only.has(i)) continue;
-    const t0 = +(p.hudOn - (opts.pre || 0)).toFixed(2), t1 = +(p.hudOff + (opts.post == null ? 0.3 : opts.post)).toFixed(2);
-    const started = Date.now();
-    const r = await analyze({ video, t0, t1, fps, variant: opts.variant || 'merged2', trail: true });
-    if (opts.fever === 'auto' && !banners) { banners = []; }
-    if (opts.fever === 'auto') {
-      const have = banners.some(b => b.t0 >= t0 - 1 && b.t0 <= t1 + 1) || (banners._scanned || []).some(w => w[0] === t0);
-      if (!have) { const ev = await FB.scan({ video, t0, t1, fps: 5 }); banners.push(...ev); (banners._scanned = banners._scanned || []).push([t0, t1]); }
-    }
-    if (banners && r.rally) applyFever(r.rally, banners, t0, t1);
-    const file = path.join(outDir, `p${i}.json`);
-    fs.writeFileSync(file, JSON.stringify(r, null, 1));
-    const evs = r.events.map(e => ({ t: +e.t.toFixed(3), kind: e.kind, side: e.side, x: +e.x.toFixed(1), y: +e.y.toFixed(1),
-                                     X: e.X, Z: e.Z, qc: e.qc, src: e.src, suspect: e.suspect || null }));
-    const rally = (r.rally || []).map(h => ({ t: h.t, side: h.side, cls: h.cls, src: h.src, serve: !!h.serve, suspect: h.suspect || null, from: h.from, land: h.land, racket: h.racket, clsColor: h.clsColor, apex: h.apex, apexTrail: h.apexTrail }));
-    const row = { idx: i, game: p.game, winner: p.winner, score: `${p.scoreBefore} → ${p.scoreAfter}`, rally,
-                  t0, t1, dur: +(t1 - t0).toFixed(2), ms: Date.now() - started,
-                  nSeg: r.segments.length, nEv: evs.length, events: evs, file: path.basename(file) };
-    summary.push(row);
-    if (opts.onPoint) opts.onPoint({ idx: i, done: summary.length, total: only ? only.size : points.length, row });   // アプリの進捗表示（app/rally-runner.js）
-    const line = evs.map(e => `${e.t.toFixed(2)}${e.kind === 'hit' ? 'H' : e.kind === 'bounce' ? 'B' : '?'}${e.side === 'me' ? 'm' : 'o'}${e.suspect ? '!' : ''}`).join(' ');
-    console.log(`p${i} ${row.score.padEnd(12)} ${t0}-${t1} (${row.dur}s ${(row.ms / 1000).toFixed(1)}s) seg=${row.nSeg} ev=${row.nEv}`);
-    for (const h of rally) console.log(`    ${h.t.toFixed(2)} ${h.side.padEnd(3)} ${h.cls.padEnd(7)} ${h.src}${h.racket ? ' [' + h.racket + ']' : ''}${h.serve ? ' SERVE' : ''}${h.suspect ? ' !' + h.suspect : ''}  land ${h.land ? `${h.land.t.toFixed(2)} X${h.land.X} Z${h.land.Z}${h.land.inCourt ? '' : ' OUT'}${h.land.bridged ? ' ~' : ''}` : '-'}`);
+  const save = () => {
     const merged = prevPoints.filter(p => !summary.some(q => q.idx === p.idx)).concat(summary).sort((a, b) => a.idx - b.idx);
     // 試合（game）ごとのラケット: 本体アプリと同じ規則「同じ側から 3 種以上のバナー = ハテナラケット（ランダム発動）」。
     // 各 fever 打点の racket は実際に出たショット名のまま（ハテナでも キラー/サンダー…）
@@ -111,7 +121,48 @@ async function run(opts) {
     }
     fs.writeFileSync(pointsFile, JSON.stringify({ video, info, variant: opts.variant || 'merged2', rackets, points: merged }, null, 1));
     if (banners && opts.fever === 'auto') fs.writeFileSync(feverFile, JSON.stringify(banners.filter(b => b.t0 != null), null, 1));
+  };
+  // 仕上げを掛けるか。色の票はポイントの解析の直後に作って作業フォルダへ置き、仕上げで読んで消す（まとめて持つとメモリを食うため）
+  const useModel = opts.model !== false && process.env.RALLYMODEL !== '0' && !!RallyModel.loadModel() && !notFhd60(await videoSize(video, findFfmpeg()));
+  const voteFile = i => path.join(outDir, `p${i}.votes`), votesOk = new Set();
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (only && !only.has(i)) continue;
+    const t0 = +(p.hudOn - (opts.pre || 0)).toFixed(2), t1 = +(p.hudOff + (opts.post == null ? 0.3 : opts.post)).toFixed(2);
+    const started = Date.now();
+    const r = await analyze({ video, t0, t1, fps, variant: opts.variant || 'merged2', trail: true });
+    if (opts.fever === 'auto' && !banners) { banners = []; }
+    if (opts.fever === 'auto') {
+      const have = banners.some(b => b.t0 >= t0 - 1 && b.t0 <= t1 + 1) || (banners._scanned || []).some(w => w[0] === t0);
+      if (!have) { const ev = await FB.scan({ video, t0, t1, fps: 5 }); banners.push(...ev); (banners._scanned = banners._scanned || []).push([t0, t1]); }
+    }
+    if (useModel) {
+      r.rally0 = (r.rally || []).map(h => ({ ...h }));
+      try { RallyModel.saveVotes(voteFile(i), await RallyModel.votes(video, r, findFfmpeg())); votesOk.add(i); } catch (e) { console.warn(`[rally-model] p${i} の色の票が作れない: ${e && e.message || e}`); }
+    }
+    if (banners && r.rally) applyFever(r.rally, banners, t0, t1);
+    const file = path.join(outDir, `p${i}.json`);
+    fs.writeFileSync(file, JSON.stringify(r, null, 1));
+    const evs = r.events.map(e => ({ t: +e.t.toFixed(3), kind: e.kind, side: e.side, x: +e.x.toFixed(1), y: +e.y.toFixed(1),
+                                     X: e.X, Z: e.Z, qc: e.qc, src: e.src, suspect: e.suspect || null }));
+    const rally = rallyRow(r.rally);
+    const row = { idx: i, game: p.game, winner: p.winner, score: `${p.scoreBefore} → ${p.scoreAfter}`, rally,
+                  t0, t1, dur: +(t1 - t0).toFixed(2), ms: Date.now() - started,
+                  nSeg: r.segments.length, nEv: evs.length, events: evs, file: path.basename(file) };
+    summary.push(row);
+    if (opts.onPoint) opts.onPoint({ idx: i, done: summary.length, total: only ? only.size : points.length, row });   // アプリの進捗表示（app/rally-runner.js）
+    const line = evs.map(e => `${e.t.toFixed(2)}${e.kind === 'hit' ? 'H' : e.kind === 'bounce' ? 'B' : '?'}${e.side === 'me' ? 'm' : 'o'}${e.suspect ? '!' : ''}`).join(' ');
+    console.log(`p${i} ${row.score.padEnd(12)} ${t0}-${t1} (${row.dur}s ${(row.ms / 1000).toFixed(1)}s) seg=${row.nSeg} ev=${row.nEv}`);
+    for (const h of rally) console.log(`    ${h.t.toFixed(2)} ${h.side.padEnd(3)} ${h.cls.padEnd(7)} ${h.src}${h.racket ? ' [' + h.racket + ']' : ''}${h.serve ? ' SERVE' : ''}${h.suspect ? ' !' + h.suspect : ''}  land ${h.land ? `${h.land.t.toFixed(2)} X${h.land.X} Z${h.land.Z}${h.land.inCourt ? '' : ' OUT'}${h.land.bridged ? ' ~' : ''}` : '-'}`);
+    save();
   }
+  if (useModel && summary.length) try {
+    const res = await polish({ video, outDir, idxs: summary.map(q => q.idx), banners, onStep: opts.onPolish,
+      votes: i => { const f = voteFile(i); if (!votesOk.has(i)) return null; const v = RallyModel.loadVotes(f); fs.rmSync(f, { force: true }); return v; } });
+    for (const row of summary) if (res.points && res.points[row.idx]) row.rally = rallyRow(res.points[row.idx].rally);
+    if (!res.skipped) console.log(`仕上げ: 音${res.audio ? `あり（ずれ ${(res.lag.lag / 100).toFixed(2)} 秒）` : 'なし'}`);
+    save();
+  } catch (e) { console.warn(`[rally-model] 仕上げに失敗したので、今までの結果のまま残す: ${e && e.stack || e}`); }
   return { outDir, summary };
 }
 
@@ -125,4 +176,4 @@ if (require.main === module) {
     .then(r => console.log(`done → ${r.outDir}`)).catch(e => { console.error(e); process.exit(1); });
 }
 
-module.exports = { run, applyFever, FEVER_LAG };
+module.exports = { run, polish, applyFever, FEVER_LAG };

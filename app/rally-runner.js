@@ -28,6 +28,7 @@ async function main({ video, workDir, out }) {
     video, out: workDir, fever: 'auto',
     onPhaseA: (t, dur) => send({ type: 'progress', stage: 'phaseA', ratio: 0.15 * Math.min(1, t / dur), text: `得点表示を読んでいます ${Math.round(t)} / ${Math.round(dur)} 秒` }),
     onPoint: ({ done, total }) => send({ type: 'progress', stage: 'points', ratio: 0.15 + 0.82 * done / total, text: `ラリーを解析しています ${done} / ${total} ポイント` }),
+    onPolish: ({ done, total }) => send({ type: 'progress', stage: 'points', ratio: 0.97 + 0.01 * done / total, text: '打球音と合わせて、打点と球種を仕上げています' }),
   });
 
   send({ type: 'progress', stage: 'save', ratio: 0.98, text: '保存しています' });

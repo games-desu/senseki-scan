@@ -51,6 +51,8 @@
           "trail.js",
           "star.js",
           "rally-fuse.js",
+          "rally-model.js",
+          "rally-model.json",
           "variants/merged2.js"
         ]
       }

@@ -1,0 +1,36 @@
+{
+ "note": "学習と採点に使う録画・正解・今までの解析の結果（samples/ 以下。git には入れない）。lag = 音声の遅れ（コマ・10ms）。kind: sgl/dbl = 学習と調整、eval = 評価専用（調整に使わない）。fever = 保存済みのフィーバーのバナー（run で反映する）",
+ "rec": {
+  "0830": {"video": "2026-08-30 01-44-03.mp4", "lag": 0, "fever": "app-0830/fever-banners.json"},
+  "151815": {"video": "2026-09-06 15-18-15.mp4", "lag": 1015},
+  "0908": {"video": "2026-09-08 01-48-39.mp4", "lag": 0},
+  "0908b": {"video": "2026-09-08 23-03-03.mp4", "lag": 0, "fever": "0908b/fever-banners.json"},
+  "0911": {"video": "2026-09-11 23-18-25.mp4", "lag": 0},
+  "dblT": {"video": "tmp/hltest-dbl.mp4", "lag": 0},
+  "dblC": {"video": "2026-11-13 00-31-49.mp4", "lag": 0},
+  "dblA": {"video": "2026-09-06 14-52-01.mp4", "lag": 1017},
+  "dblB": {"video": "2026-09-08 22-45-12.mp4", "lag": 0}
+ },
+ "sets": [
+  {"rec": "0830", "gt": "gt-edit-app-0830", "dir": "a0830", "kind": "sgl"},
+  {"rec": "151815", "gt": "gt-app-2026-09-0615-18-15", "dir": "a151815", "kind": "sgl"},
+  {"rec": "0908", "gt": "gt-edit-n0908", "dir": "n0908", "kind": "sgl"},
+  {"rec": "0908", "gt": "gt-edit-x0908", "dir": "x0908", "kind": "sgl"},
+  {"rec": "0908", "gt": "gt-y0908", "dir": "y0908", "kind": "eval"},
+  {"rec": "0908b", "gt": "gt-edit-n0908b", "dir": "n0908b", "kind": "sgl"},
+  {"rec": "0908b", "gt": "gt-edit-x0908b", "dir": "x0908b", "kind": "sgl"},
+  {"rec": "0908b", "gt": "gt-y0908b", "dir": "y0908b", "kind": "eval"},
+  {"rec": "0911", "gt": "gt-edit-n0911", "dir": "n0911", "kind": "sgl"},
+  {"rec": "0911", "gt": "gt-edit-x0911", "dir": "x0911", "kind": "sgl"},
+  {"rec": "0911", "gt": "gt-y0911", "dir": "y0911", "kind": "eval"},
+  {"rec": "151815", "gt": "gt-edit-n151815", "dir": "n151815", "kind": "sgl"},
+  {"rec": "151815", "gt": "gt-edit-x151815", "dir": "x151815", "kind": "sgl"},
+  {"rec": "151815", "gt": "gt-y151815", "dir": "y151815", "kind": "eval"},
+  {"rec": "0908", "gt": "gt-0908", "dir": "d0908", "kind": "sgl"},
+  {"rec": "0911", "gt": "gt-0911", "dir": "d0911", "kind": "sgl"},
+  {"rec": "dblT", "gt": "dbl/gt-dblT", "dir": "dblT", "kind": "dbl"},
+  {"rec": "dblC", "gt": "dbl/gt-dblC", "dir": "dblC", "kind": "dbl"},
+  {"rec": "dblA", "gt": "dbl/gt-dblA", "dir": "dblA", "kind": "dbl"},
+  {"rec": "dblB", "gt": "dbl/gt-dblB", "dir": "dblB", "kind": "dbl"}
+ ]
+}
