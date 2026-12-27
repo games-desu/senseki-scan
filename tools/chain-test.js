@@ -33,6 +33,7 @@ const videoMatches = raw.map(r => ({
   ratingBefore: r.before, ratingAfter: r.after,
   flags: { ratingBefore: true, ratingAfter: true },
   _ratingRead: { before: r.before, after: r.after, lone: r.lone },
+  crops: { ratingBefore: `before-m${r.n}`, ratingAfter: `after-m${r.n}` },
 }));
 
 const logs = [];
@@ -43,6 +44,10 @@ logs.forEach(l => console.log('  ' + l));
 for (const m of videoMatches) console.log(`m${m.n}: ${m.ratingBefore}→${m.ratingAfter}${m.ratingBefore === m.ratingAfter ? '  ★前後同値（誤り）' : ''}`);
 
 const m4 = videoMatches[3], m5 = videoMatches[4];
-const ok = m4.ratingBefore === 3174 && m4.ratingAfter === 3163 && m5.ratingBefore === 3163;
+// 次試合から補完した「変動後」は、証拠画像も次試合の「変動前」に差し替わり、補完の印が付くこと（2026-12-02）
+const evOk = m4.crops.ratingAfter === 'before-m5' && m4._afterFromNext === true &&
+  videoMatches.filter(m => m._afterFromNext).length === 1 && videoMatches[2].crops.ratingAfter === 'after-m3';
+console.log(evOk ? 'OK: m4の変動後の証拠画像=m5の変動前・印はm4だけ' : `NG: m4の変動後の証拠画像=${m4.crops.ratingAfter}（期待 before-m5）・印=${videoMatches.filter(m => m._afterFromNext).map(m => 'm' + m.n)}`);
+const ok = m4.ratingBefore === 3174 && m4.ratingAfter === 3163 && m5.ratingBefore === 3163 && evOk;
 console.log(ok ? 'OK: m4=3174→3163 / m5の変動前=3163' : 'NG: 期待は m4=3174→3163・m5の変動前=3163');
 process.exit(ok ? 0 : 1);

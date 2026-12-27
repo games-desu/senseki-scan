@@ -1,0 +1,10 @@
+- ラリー解析の判定を改善しました（打球音も使って、打点と球種を決めます）
+- ラリー解析で、自信が低い打にも「要確認」が付くようになりました
+- ラリー解析と、戦績の読み取りにかかる時間を短くしました（短くなる幅はPCの性能で変わります）
+- ラリー解析は引き続きβ版です。誤りが残るので、手直ししてから使ってください（録画は FHD 60fps・ゲームの音入りで）
+- 戦績CSVとハイライト生成の使い方は変わりません
+- Rally analysis is more accurate: it now also uses the sound of each hit to find shots and shot types
+- Rally analysis also marks low-confidence shots as "needs review"
+- Rally analysis and match reading take less time (how much depends on your PC)
+- Rally analysis is still a beta: mistakes remain, so please review the results (record in FHD 60 fps with game audio)
+- Match CSV and highlights work the same as before

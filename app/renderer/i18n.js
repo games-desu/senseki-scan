@@ -51,7 +51,7 @@ window.I18N = (() => {
   const EN = {
     // ヘッダー・共通
     '）': ')', '（': '(',
-    '使い方': 'How to use', 'ラリー解析': 'Rally analysis', 'バグ報告': 'Report a bug', '閉じる': 'Close', 'キャンセル': 'Cancel', '適用': 'Apply', '反映': 'Apply',
+    '使い方': 'How to use', 'ラリー解析': 'Rally analysis', 'ラリー解析（β）': 'Rally analysis (beta)', 'バグ報告': 'Report a bug', '閉じる': 'Close', 'キャンセル': 'Cancel', '適用': 'Apply', '反映': 'Apply',
     '要確認': 'needs review', '任意': 'optional', '秒': 's', '中止': 'Cancel', 'ログ': 'Log', 'クリア': 'Clear', '表示': 'Show',
     'マリオテニスフィーバーの対戦録画から戦績を読み取り、SENSEKI FEVER「CSV一括登録」に渡せるCSVを作ります。解析はすべてこのPC内で完結し、動画は送信されません。':
       'Reads match results from your Mario Tennis Fever recordings and builds a CSV for SENSEKI FEVER "Bulk CSV import". Everything runs on this PC; no video is uploaded.',
@@ -181,7 +181,7 @@ window.I18N = (() => {
     '完了: 全{0}試合を検出しました。内容を確認してCSVを保存してください': 'Done: {0} match(es) found. Review them and save the CSV',
     '解析済み: {0}試合（追加の録画はここへドロップ・「クリア」で最初から）': 'Analyzed: {0} match(es). Drop more recordings here, or "Clear" to start over',
     '解析中: {0}（追加のファイルはここへドロップ）': 'Analyzing: {0} (drop more files here)',
-    '待機中: {0}': 'Queued: {0}', '動画を読み込めませんでした': 'Could not load the video',
+    '待機中: {0}': 'Queued: {0}', '待機中': 'Queued', '動画を読み込めませんでした': 'Could not load the video',
     'ゲーム画面の位置: {0} → 実ピクセル {1}x{2}': 'Game area: {0} → actual pixels {1}x{2}',
     '[警告] ゲーム画面の横幅が {0}px です（1280px未満）。文字が小さく、認識精度が落ちます。': '[Warning] The game area is {0}px wide (under 1280px). Text is small and recognition accuracy drops.',
     '[注意] ゲーム画面の横幅が {0}px で、フルHD(1920px)の8割未満です。レートの数字が小さくなり、読み取りの確信度が下がります（要確認が増えます）。配信レイアウトごと録るより、ゲーム画面を大きく録るほうが安定します。':
@@ -227,14 +227,15 @@ window.I18N = (() => {
     '日時を入力してください': 'Please enter a date and time',
     '{0}: 録画の開始日時を {1} に変更（この動画の全試合の日時を作り直しました）': '{0}: recording start time changed to {1} (rebuilt the time of every match in this video)',
     // 確認画面
-    '試合 {0}': 'Match {0}', '試合 {0} / {1}': 'Match {0} / {1}',
+    '試合 {0}': 'Match {0}', '試合 {0} / {1}': 'Match {0} / {1}', '/ {0} 試合': '/ {0} matches',
     '｜ {0} ｜ 赤枠＝要確認・青枠＝手修正済み・画像クリックで拡大': '| {0} | red = needs review, blue = edited, click an image to enlarge',
     '← 前へ (←)': '← Back (←)', '最後の試合です': 'This is the last match', '確認OK・次へ (Enter / →)': 'Looks good, next (Enter / →)',
     '要確認 {0}件: {1}': 'Needs review ({0}): {1}', ' ／ ': ' / ', '要確認なし': 'Nothing needs review', '手修正 {0}件': 'Edited: {0}',
     '赤枠=要確認 ／ 青枠=手修正 ／ 画像クリックで拡大': 'red = needs review / blue = edited / click an image to enlarge',
     '[自動補正]': '[auto-fixed]', '[自動入力]': '[auto-filled]', '[未判定]': '[undecided]',
     '対戦カード（コート/キャラ/名前）': 'VS card (court / characters / names)', '回線 {0}': 'Connection {0}', '最終スコア': 'Final score',
-    'レート変動前': 'Rating before', 'レート変動後': 'Rating after', '発動バナー(帰属不明)': 'Activation banner (side unknown)',
+    'レート変動前': 'Rating before', 'レート変動後': 'Rating after', 'レート変動後（次試合のレート前）': 'Rating after (next match\'s before)',
+    '[次試合のレート前から補完]': '[filled from next match\'s before]','発動バナー(帰属不明)': 'Activation banner (side unknown)',
     'ラケット発動 ({0})': 'Racket activation ({0})', '・種類{0}': ', type {0}',
     '自分': 'Me', '味方': 'Partner', '相手': 'Opponent', '相手1': 'Opponent 1', '相手2': 'Opponent 2',
     '日時 (played_at)': 'Date/time (played_at)', '部門 (mode)': 'Mode (mode)', 'コート': 'Court', '回線 (0〜4)': 'Connection (0–4)',

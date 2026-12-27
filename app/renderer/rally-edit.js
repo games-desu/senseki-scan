@@ -329,6 +329,8 @@ $('bCsv').onclick = async () => {
 };
 
 // ---- SENSEKI FEVER 用の送信ファイル（JSON・全ポイント。打が 0 本のポイントも入る）----
+// 取り込む側（SENSEKI FEVER）が未公開なので、ボタンは開発版だけに出す。公開したらこの行と html の display:none を外す
+if (API.isDev) API.isDev().then(dev => { if (dev) $('bFever').style.display = ''; });
 $('bFever').onclick = async () => {
   await flushSave();
   const up = RS.toUpload(S);

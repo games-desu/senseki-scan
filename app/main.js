@@ -238,6 +238,7 @@ ipcMain.handle('save-text', async (ev, defaultName, content) => {
 });
 
 ipcMain.handle('app-version', () => app.getVersion());
+ipcMain.handle('is-dev', () => !app.isPackaged); // 開発版だけに出す機能の見分け
 
 // ---- ハイライト生成: 同梱ffmpeg（ffmpeg-static）で切り抜き・連結（実体は hl-ffmpeg.js）----
 // 入力の動画パスは renderer が webUtils.getPathForFile で得たもの。出力先はユーザーがダイアログで選んだフォルダ配下。
