@@ -118,7 +118,7 @@ function renderSide() {
   const c = RS.counts(S);
   $('doneCount').textContent = `確認済み ${c.done} / ${c.pts} ポイント`;
   $('side').innerHTML = M().points.map((p, k) => {
-    const nf = RS.flags(p.shots).filter(Boolean).length;
+    const nf = RS.flags(p.shots, p.done).filter(Boolean).length;
     const badge = p.done ? '<span class="badge done">確認済み</span>' : nf ? `<span class="badge warn">要確認 ${nf}</span>` : '<span class="badge">未確認</span>';
     const win = p.winner === 'me' ? '取った' : p.winner === 'opp' ? '取られた' : '';
     return `<button class="pt${p === P ? ' cur' : ''}" data-idx="${p.idx}"><span class="no num">P${k + 1}</span>` +
@@ -131,7 +131,7 @@ $('side').onclick = async e => { const b = e.target.closest('.pt'); if (b) { awa
 function render() {
   P.shots.sort((a, b) => a.t - b.t);
   renderSide();
-  const fl = RS.flags(P.shots);
+  const fl = RS.flags(P.shots, P.done);
   $('ptTitle').textContent = `P${ptNo(P)}　${P.before} → ${P.after}`;
   $('ptWin').textContent = P.winner === 'me' ? '自分が取ったポイント' : P.winner === 'opp' ? '相手が取ったポイント' : '';
   $('ptWin').style.color = P.winner === 'me' ? 'var(--accent)' : '';
@@ -286,7 +286,7 @@ async function nextFlag() {
   for (let n = 0; n <= order.length; n++) {
     const [k, p] = order[(here + n) % order.length];
     if (p.done && p !== P) continue;
-    const fl = RS.flags(p.shots);
+    const fl = RS.flags(p.shots, p.done);
     const i = fl.findIndex((f, j) => f && (n > 0 || p !== P || j > sel));
     if (i < 0) continue;
     if (p !== P) { await flushSave(); if (k !== mi) openMatch(k, p.idx); else openPoint(p.idx); }

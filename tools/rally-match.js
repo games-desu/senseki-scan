@@ -9,6 +9,8 @@
 // 出力: <out>/points.json（ポイント一覧＋各ポイントのイベント）・<out>/p<idx>.json（rally-node の生結果）
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const WT = require('worker_threads');
 const { analyze, loadModules } = require('./rally-node.js');
 const HL = require('./highlight-node.js');
 const FB = require('./fever-banners-node.js');
@@ -88,6 +90,58 @@ async function polish({ video, outDir, idxs, votes, banners, onStep }) {
 
 const rallyRow = rally => (rally || []).map(h => ({ t: h.t, side: h.side, cls: h.cls, src: h.src, serve: !!h.serve, suspect: h.suspect || null, from: h.from, land: h.land, racket: h.racket, clsColor: h.clsColor, apex: h.apex, apexTrail: h.apexTrail, p: h.p }));
 
+// 1 ポイントを調べる（ほかのポイントの結果は使わない＝順番を変えても・同時に動かしても同じ）。フィーバーのバナーの採否と applyFever は、前のポイントの
+// バナーを見るので、ここではせず commit（番号順）でする
+async function measure({ i, video, t0, t1, fps, variant, scan, voteFile }) {
+  const started = Date.now();
+  const r = await analyze({ video, t0, t1, fps, variant, trail: true });
+  const ev = scan ? await FB.scan({ video, t0, t1, fps: 5 }) : null;
+  let voted = false;
+  if (voteFile) {
+    r.rally0 = (r.rally || []).map(h => ({ ...h }));
+    try { RallyModel.saveVotes(voteFile, await RallyModel.votes(video, r, findFfmpeg())); voted = true; } catch (e) { console.warn(`[rally-model] p${i} の色の票が作れない: ${e && e.message || e}`); }
+  }
+  return { r, ev, voted, ms: Date.now() - started };
+}
+
+// 同時に調べるポイントの数。opts.jobs / RALLYJOBS（数字か auto）で決め、どちらも無ければ 1。auto はその PC の CPU と空きメモリから決める
+// （2026-12-27 実測。docs/rally-analysis.md「ポイントを同時に解析する」）。余裕の無い PC では 1 ＝これまでと同じ動き方
+const JOB_THREADS = 4, JOB_GB = 1, KEEP_GB = 2, MAX_JOBS = 3;
+function pickJobs(want, threads = os.availableParallelism ? os.availableParallelism() : os.cpus().length, freeGB = os.freemem() / 2 ** 30) {
+  const w = want || process.env.RALLYJOBS || 1;
+  if (w !== 'auto') return Math.max(1, Math.floor(+w) || 1);
+  return Math.max(1, Math.min(MAX_JOBS, Math.floor(threads / JOB_THREADS), Math.floor((freeGB - KEEP_GB) / JOB_GB)));
+}
+
+// 複数のポイントを同時に調べる（jobs が 2 以上のときだけ）。ポイントごとに作業スレッドで measure を回し、
+// 結果は番号順に commit へ渡す。長いポイントから始める（最後に長い 1 本だけが残るのを避ける）。スレッドなので、解析の中止（子プロセスの kill）で一緒に止まる。
+// 途中でスレッドが落ちたら（メモリ不足など）そこでやめて、まだ commit していないポイントと、もう出来ている結果を返す。残りは呼び出し側が 1 つずつ調べる
+function measureAll(tasks, jobs, { onDone, commit }) {
+  return new Promise((resolve, reject) => {
+    const queue = [...tasks].sort((a, b) => (b.t1 - b.t0) - (a.t1 - a.t0) || a.i - b.i), ready = new Map(), workers = [];
+    let next = 0, over = false;
+    const end = fn => { if (over) return; over = true; Promise.all(workers.map(w => w.terminate())).then(fn, fn); };
+    const giveUp = why => { if (!over) console.warn(`[rally-match] 同時の解析が途中で止まったので、残りは 1 つずつ調べる: ${why}`); end(() => resolve({ rest: tasks.slice(next), ready })); };
+    const give = w => { const t = queue.shift(); if (t) w.postMessage({ ...t, scan: t.scan() }); };
+    for (let k = 0; k < Math.min(jobs, tasks.length); k++) {
+      const w = new WT.Worker(__filename, { workerData: { rallyPointWorker: true } }); workers.push(w);
+      w.on('message', m => {
+        if (over) return;
+        if (m.error) return giveUp(`p${m.i} ${m.error}`);
+        try {
+          ready.set(m.i, m.res); onDone(m.i);
+          while (next < tasks.length && ready.has(tasks[next].i)) { const t = tasks[next++], res = ready.get(t.i); ready.delete(t.i); commit(t, res); }
+        } catch (e) { return end(() => reject(e)); }
+        if (next === tasks.length) return end(() => resolve({ rest: [], ready }));
+        give(w);
+      });
+      w.on('error', e => giveUp(e && e.message || e));
+      w.on('exit', code => giveUp(`作業スレッドの終了 ${code}`));
+      give(w);
+    }
+  });
+}
+
 async function run(opts) {
   const { video } = opts;
   const name = path.basename(video).replace(/\.[^.]+$/, '').replace(/[^0-9A-Za-z_-]+/g, '_');
@@ -125,21 +179,20 @@ async function run(opts) {
   // 仕上げを掛けるか。色の票はポイントの解析の直後に作って作業フォルダへ置き、仕上げで読んで消す（まとめて持つとメモリを食うため）
   const useModel = opts.model !== false && process.env.RALLYMODEL !== '0' && !!RallyModel.loadModel() && !notFhd60(await videoSize(video, findFfmpeg()));
   const voteFile = i => path.join(outDir, `p${i}.votes`), votesOk = new Set();
+  const jobs = pickJobs(opts.jobs);
+  if (opts.fever === 'auto' && !banners) banners = [];
+  const haveBanner = (t0, t1) => banners.some(b => b.t0 >= t0 - 1 && b.t0 <= t1 + 1) || (banners._scanned || []).some(w => w[0] === t0);
+  const tasks = [];
   for (let i = 0; i < points.length; i++) {
-    const p = points[i];
     if (only && !only.has(i)) continue;
-    const t0 = +(p.hudOn - (opts.pre || 0)).toFixed(2), t1 = +(p.hudOff + (opts.post == null ? 0.3 : opts.post)).toFixed(2);
-    const started = Date.now();
-    const r = await analyze({ video, t0, t1, fps, variant: opts.variant || 'merged2', trail: true });
-    if (opts.fever === 'auto' && !banners) { banners = []; }
-    if (opts.fever === 'auto') {
-      const have = banners.some(b => b.t0 >= t0 - 1 && b.t0 <= t1 + 1) || (banners._scanned || []).some(w => w[0] === t0);
-      if (!have) { const ev = await FB.scan({ video, t0, t1, fps: 5 }); banners.push(...ev); (banners._scanned = banners._scanned || []).push([t0, t1]); }
-    }
-    if (useModel) {
-      r.rally0 = (r.rally || []).map(h => ({ ...h }));
-      try { RallyModel.saveVotes(voteFile(i), await RallyModel.votes(video, r, findFfmpeg())); votesOk.add(i); } catch (e) { console.warn(`[rally-model] p${i} の色の票が作れない: ${e && e.message || e}`); }
-    }
+    const p = points[i], t0 = +(p.hudOn - (opts.pre || 0)).toFixed(2), t1 = +(p.hudOff + (opts.post == null ? 0.3 : opts.post)).toFixed(2);
+    tasks.push({ i, video, t0, t1, fps, variant: opts.variant || 'merged2', voteFile: useModel ? voteFile(i) : null });
+  }
+  const total = only ? only.size : points.length;
+  const commit = ({ i, t0, t1 }, { r, ev, voted, ms }) => {
+    const p = points[i];
+    if (ev && !haveBanner(t0, t1)) { banners.push(...ev); (banners._scanned = banners._scanned || []).push([t0, t1]); }
+    if (voted) votesOk.add(i);
     if (banners && r.rally) applyFever(r.rally, banners, t0, t1);
     const file = path.join(outDir, `p${i}.json`);
     fs.writeFileSync(file, JSON.stringify(r, null, 1));
@@ -147,15 +200,25 @@ async function run(opts) {
                                      X: e.X, Z: e.Z, qc: e.qc, src: e.src, suspect: e.suspect || null }));
     const rally = rallyRow(r.rally);
     const row = { idx: i, game: p.game, winner: p.winner, score: `${p.scoreBefore} → ${p.scoreAfter}`, rally,
-                  t0, t1, dur: +(t1 - t0).toFixed(2), ms: Date.now() - started,
+                  t0, t1, dur: +(t1 - t0).toFixed(2), ms,
                   nSeg: r.segments.length, nEv: evs.length, events: evs, file: path.basename(file) };
     summary.push(row);
-    if (opts.onPoint) opts.onPoint({ idx: i, done: summary.length, total: only ? only.size : points.length, row });   // アプリの進捗表示（app/rally-runner.js）
     const line = evs.map(e => `${e.t.toFixed(2)}${e.kind === 'hit' ? 'H' : e.kind === 'bounce' ? 'B' : '?'}${e.side === 'me' ? 'm' : 'o'}${e.suspect ? '!' : ''}`).join(' ');
     console.log(`p${i} ${row.score.padEnd(12)} ${t0}-${t1} (${row.dur}s ${(row.ms / 1000).toFixed(1)}s) seg=${row.nSeg} ev=${row.nEv}`);
     for (const h of rally) console.log(`    ${h.t.toFixed(2)} ${h.side.padEnd(3)} ${h.cls.padEnd(7)} ${h.src}${h.racket ? ' [' + h.racket + ']' : ''}${h.serve ? ' SERVE' : ''}${h.suspect ? ' !' + h.suspect : ''}  land ${h.land ? `${h.land.t.toFixed(2)} X${h.land.X} Z${h.land.Z}${h.land.inCourt ? '' : ' OUT'}${h.land.bridged ? ' ~' : ''}` : '-'}`);
     save();
-  }
+  };
+  // アプリの進捗表示（app/rally-runner.js）。同時に調べるときは長いポイントから終わるので、割合は数ではなく終わった映像の長さで出す
+  const secOf = t => t.t1 - t.t0, secAll = tasks.reduce((a, t) => a + secOf(t), 0), doneIdx = new Set();
+  const onDone = i => {
+    doneIdx.add(i);
+    if (opts.onPoint) opts.onPoint({ done: doneIdx.size, total, jobs, ratio: secAll ? tasks.reduce((a, t) => a + (doneIdx.has(t.i) ? secOf(t) : 0), 0) / secAll : 1 });
+  };
+  if (opts.onPoint) opts.onPoint({ done: 0, total, jobs, ratio: 0 });   // 最初の 1 つが終わるまで数分かかるので、始まったことを先に知らせる
+  const scanOf = t => opts.fever === 'auto' && !haveBanner(t.t0, t.t1);
+  let left = { rest: tasks, ready: new Map() };
+  if (jobs > 1 && tasks.length > 1) left = await measureAll(tasks.map(t => ({ ...t, scan: () => scanOf(t) })), jobs, { onDone, commit });
+  for (const t of left.rest) { commit(t, left.ready.get(t.i) || await measure({ ...t, scan: scanOf(t) })); onDone(t.i); }
   if (useModel && summary.length) try {
     const res = await polish({ video, outDir, idxs: summary.map(q => q.idx), banners, onStep: opts.onPolish,
       votes: i => { const f = voteFile(i); if (!votesOk.has(i)) return null; const v = RallyModel.loadVotes(f); fs.rmSync(f, { force: true }); return v; } });
@@ -166,7 +229,12 @@ async function run(opts) {
   return { outDir, summary };
 }
 
-if (require.main === module) {
+// 作業スレッドとして起動されたとき（measureAll）: 頼まれたポイントを 1 つずつ調べて返す
+if (!WT.isMainThread && WT.workerData && WT.workerData.rallyPointWorker) {
+  WT.parentPort.on('message', t => measure(t).then(res => WT.parentPort.postMessage({ i: t.i, res }), e => WT.parentPort.postMessage({ i: t.i, error: String(e && e.stack || e) })));
+}
+
+if (require.main === module && WT.isMainThread) {
   const a = process.argv.slice(2);
   const get = (k, d) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : d; };
   const video = a[0];
@@ -176,4 +244,4 @@ if (require.main === module) {
     .then(r => console.log(`done → ${r.outDir}`)).catch(e => { console.error(e); process.exit(1); });
 }
 
-module.exports = { run, polish, applyFever, FEVER_LAG };
+module.exports = { pickJobs, run, polish, applyFever, FEVER_LAG };

@@ -9,7 +9,8 @@
 //     points:[{ idx, t0, t1, before, after, winner:'me'|'opp'|null, final, done,
 //       det:[ 打 ],                                                 // 解析が出したままの打（「検出結果に戻す」とGT作りに使う。触らない）
 //       shots:[ 打 ] }] }] }                                        // 手直し後の打（未確認なら det の写し）
-// 打 = { t, side:'me'|'opp', cls, serve?, land?:[X,Z,inCourt], src?, e?:1 }   t は録画の先頭からの秒。e = 手で直した印
+// 打 = { t, side:'me'|'opp', cls, serve?, land?:[X,Z,inCourt], src?, p?, e?:1 }   t は録画の先頭からの秒。e = 手で直した印
+//      p = 球種の判定の確からしさ（0〜1。tools/rally-model.js の仕上げが付ける。仕上げを通っていない打と、これより前の保存ファイルには無い）
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.RallyStore = factory();
@@ -35,6 +36,7 @@
     if (s.serve) o.serve = true;
     if (s.land) o.land = [r1(s.land.X), r1(s.land.Z), s.land.inCourt ? 1 : 0];
     if (s.src) o.src = s.src;
+    if (s.p != null) o.p = s.p;
     return o;
   }
 
@@ -83,11 +85,16 @@
     };
   }
 
+  // 確からしさがこれより低い打は、球種が付いていても要確認にする（ユーザー了承 2026-12-27）。
+  // 録画を1本ずつ抜いて学習した結果での実測: シングルス 1612 打・間違い 282 のうち、印 44 打で 44 → 印 327 打で 179 を拾える
+  const LOW_P = 0.7;
   // 要確認の印。返り値は打ごとの理由（無ければ null）
-  function flags(shots) {
+  // done: 確認済みのポイントか。「自信が低い」は、手で直した打と、人が見終えた確認済みのポイントでは出さない
+  function flags(shots, done) {
     return shots.map((s, i) => {
       const why = [];
       if (s.cls === 'unknown') why.push('種別不明');
+      else if (s.p != null && s.p < LOW_P && !s.e && !done) why.push('自信が低い');
       if (i > 0 && shots[i - 1].side === s.side) why.push('同じ側が連続');
       return why.length ? why.join('・') : null;
     });
@@ -190,7 +197,7 @@
     let pts = 0, done = 0, shots = 0, flagged = 0;
     for (const m of store.matches) for (const p of m.points) {
       pts++; if (p.done) done++;
-      shots += p.shots.length; flagged += flags(p.shots).filter(Boolean).length;
+      shots += p.shots.length; flagged += flags(p.shots, p.done).filter(Boolean).length;
     }
     return { pts, done, shots, flagged };
   }

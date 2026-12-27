@@ -18,11 +18,8 @@ async function* frames(video, t0, t1, fps, W, H) {
   const BYTES = W * H * 4;
   const ff = spawn(findFfmpeg(), ['-hide_banner', '-loglevel', 'error', '-ss', String(t0), '-t', String(Math.max(0.001, t1 - t0)), '-i', video,
                                   '-vf', `fps=${fps}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']);
-  let buf = Buffer.alloc(0), i = 0;
-  for await (const c of ff.stdout) {
-    buf = buf.length ? Buffer.concat([buf, c]) : c;
-    while (buf.length >= BYTES) { yield { t: +(t0 + i / fps).toFixed(3), i: i++, img: { data: new Uint8ClampedArray(buf.subarray(0, BYTES)), width: W, height: H } }; buf = buf.subarray(BYTES); }
-  }
+  let i = 0;
+  for await (const data of HL.rawFrames(ff.stdout, BYTES)) yield { t: +(t0 + i / fps).toFixed(3), i: i++, img: { data, width: W, height: H } };
 }
 function probe(video) {
   return new Promise(resolve => {

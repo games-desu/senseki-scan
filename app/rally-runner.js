@@ -8,6 +8,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const RS = require('./renderer/rally-store.js');
 
 const send = m => { if (process.send) process.send(m); };
@@ -15,6 +16,8 @@ const send = m => { if (process.send) process.send(m); };
 const sendWait = m => new Promise(r => process.send ? process.send(m, () => r()) : r());
 // tools の console.log（ポイントごとの打の一覧）は捨てる。親が stdout を読まないので溜まって止まらないように
 console.log = () => {};
+// 解析の間もほかの作業が重くならないよう、優先度を 1 段下げる（ここから起動する ffmpeg にも引き継がれる）
+try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) { /* 下げられなくても解析はできる */ }
 
 async function main({ video, workDir, out }) {
   const tools = process.env.SENSEKI_TOOLS;
@@ -24,12 +27,18 @@ async function main({ video, workDir, out }) {
   fs.mkdirSync(workDir, { recursive: true });
 
   // 進捗の配分: Phase A（得点表示の読み取り）を 0〜15%、ポイントごとの解析を 15〜97%、保存を残り
+  // ポイントの解析は 1 つ終わるまで数分動きが無いので、経過時間を 5 秒ごとに出す
+  const started = Date.now();
+  let last = null;
+  const onPoints = m => { last = m; const s = Math.round((Date.now() - started) / 1000); send({ ...m, text: `${m.text}（経過 ${Math.floor(s / 60)}分${String(s % 60).padStart(2, '0')}秒）` }); };
+  const tick = setInterval(() => { if (last) onPoints(last); }, 5000);
   await RM.run({
-    video, out: workDir, fever: 'auto',
+    video, out: workDir, fever: 'auto', jobs: process.env.RALLYJOBS || 'auto',   // 同時に調べるポイントの数は PC に合わせて決める（tools/rally-match.js の pickJobs）
     onPhaseA: (t, dur) => send({ type: 'progress', stage: 'phaseA', ratio: 0.15 * Math.min(1, t / dur), text: `得点表示を読んでいます ${Math.round(t)} / ${Math.round(dur)} 秒` }),
-    onPoint: ({ done, total }) => send({ type: 'progress', stage: 'points', ratio: 0.15 + 0.82 * done / total, text: `ラリーを解析しています ${done} / ${total} ポイント` }),
-    onPolish: ({ done, total }) => send({ type: 'progress', stage: 'points', ratio: 0.97 + 0.01 * done / total, text: '打球音と合わせて、打点と球種を仕上げています' }),
+    onPoint: ({ done, total, ratio }) => onPoints({ type: 'progress', stage: 'points', ratio: 0.15 + 0.82 * ratio, text: `ラリーを解析しています ${done} / ${total} ポイント` }),
+    onPolish: ({ done, total }) => onPoints({ type: 'progress', stage: 'points', ratio: 0.97 + 0.01 * done / total, text: '打球音と合わせて、打点と球種を仕上げています' }),
   });
+  clearInterval(tick);
 
   send({ type: 'progress', stage: 'save', ratio: 0.98, text: '保存しています' });
   const phaseA = JSON.parse(fs.readFileSync(path.join(workDir, 'phaseA.json'), 'utf8'));

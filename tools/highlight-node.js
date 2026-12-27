@@ -90,6 +90,21 @@ function probe(ffmpeg, video) {
   });
 }
 
+// ffmpeg の出力（断片。Windows では 64KB）を 1 コマ（BYTES バイト）ずつの配列にして返す。rally-node・fever-banners-node・shotcolor もこれを使う。
+// 1 コマ分の配列に断片を書き写すだけにする。以前は断片ごとに Buffer.concat で溜まった分を作り直していて（farball.js の frames と同じ無駄）、
+// Electron の作業スレッドではメモリの確保が特に遅く、3 つ同時だと 1 つのときの 7 倍かかった（2026-12-27 実測・4 秒分のバナー探しで 5.9 秒 → 40 秒）
+async function* rawFrames(stream, BYTES) {
+  let cur = null, fill = 0;
+  for await (const c of stream) {
+    for (let off = 0; off < c.length;) {
+      if (!cur) { cur = Buffer.from(new ArrayBuffer(BYTES)); fill = 0; }
+      const k = Math.min(BYTES - fill, c.length - off);
+      c.copy(cur, fill, off, off + k); fill += k; off += k;
+      if (fill === BYTES) { const done = new Uint8ClampedArray(cur.buffer); cur = null; yield done; }
+    }
+  }
+}
+
 async function* frames(ffmpeg, video, t0, t1, fps, W, H) {
   const BYTES = W * H * 4;
   const args = ['-hide_banner', '-loglevel', 'error'];
@@ -98,15 +113,8 @@ async function* frames(ffmpeg, video, t0, t1, fps, W, H) {
   args.push('-i', video, '-vf', `fps=${fps}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-');
   const ff = spawn(ffmpeg, args);
   ff.stderr.on('data', d => process.stderr.write(d));
-  let buf = Buffer.alloc(0), i = 0;
-  for await (const chunk of ff.stdout) {
-    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
-    while (buf.length >= BYTES) {
-      const raw = buf.subarray(0, BYTES);
-      buf = buf.subarray(BYTES);
-      yield { t: +(t0 + i / fps).toFixed(3), i: i++, img: { data: new Uint8ClampedArray(raw), width: W, height: H } };
-    }
-  }
+  let i = 0;
+  for await (const data of rawFrames(ff.stdout, BYTES)) yield { t: +(t0 + i / fps).toFixed(3), i: i++, img: { data, width: W, height: H } };
 }
 
 async function run(opts) {
@@ -174,4 +182,4 @@ if (require.main === module) {
   }).catch(e => { console.error(e); process.exit(1); });
 }
 
-module.exports = { run, loadModules };
+module.exports = { rawFrames, run, loadModules };

@@ -36,6 +36,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { rawFrames } = require('./highlight-node.js');
 
 const LAG = 0.1, HW = 8, EXCL = 24, OFF = 60;
 const CAM_MAX_STEP = 4;   // 奥ベースライン中央の画面位置の 1 コマの移動（フル解像度 px）。ラリー中のドリーは 0.4〜2.7（0908・0911 実測）
@@ -50,11 +51,8 @@ async function grab(video, t0, t1, crop, fps = 60) {
   const BYTES = crop.w * crop.h * 3, out = [];
   const ff = spawn(findFfmpeg(), ['-hide_banner', '-loglevel', 'error', '-ss', String(t0), '-t', String(Math.max(1 / fps, t1 - t0)), '-i', video,
     '-vf', `fps=${fps},crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
-  let buf = Buffer.alloc(0), i = 0;
-  for await (const c of ff.stdout) {
-    buf = buf.length ? Buffer.concat([buf, c]) : c;
-    while (buf.length >= BYTES) { out.push({ t: +(t0 + i / fps).toFixed(4), d: Buffer.from(buf.subarray(0, BYTES)) }); i++; buf = buf.subarray(BYTES); }
-  }
+  let i = 0;
+  for await (const d of rawFrames(ff.stdout, BYTES)) { out.push({ t: +(t0 + i / fps).toFixed(4), d: Buffer.from(d.buffer) }); i++; }
   return out;
 }
 function hsv(r, g, b) {

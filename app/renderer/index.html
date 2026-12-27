@@ -1091,19 +1091,19 @@ function cropDataUrl(r) {
 }
 
 // 証拠画像用: フレーム全体 / 指定領域をJPEGで（確認画面に載せるためサイズ控えめ）
-function frameJpeg(width = 640) {
-  const s = V.srcRect(video);
+function frameJpeg(width = 640, v = video) {
+  const s = V.srcRect(v);
   const c = document.createElement('canvas');
   c.width = width; c.height = Math.round(width * s.h / s.w);
-  c.getContext('2d').drawImage(video, s.x, s.y, s.w, s.h, 0, 0, c.width, c.height);
+  c.getContext('2d').drawImage(v, s.x, s.y, s.w, s.h, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.72);
 }
-function regionJpeg(r, outW) {
-  const s = V.srcRect(video), kx = s.w / 1920, ky = s.h / 1080;
+function regionJpeg(r, outW, v = video) {
+  const s = V.srcRect(v), kx = s.w / 1920, ky = s.h / 1080;
   const w = outW ?? r.w, h = Math.round(r.h * w / r.w);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  c.getContext('2d').drawImage(video, s.x + r.x * kx, s.y + r.y * ky, r.w * kx, r.h * ky, 0, 0, w, h);
+  c.getContext('2d').drawImage(v, s.x + r.x * kx, s.y + r.y * ky, r.w * kx, r.h * ky, 0, 0, w, h);
   return c.toDataURL('image/jpeg', 0.75);
 }
 
@@ -1599,10 +1599,11 @@ async function analyze() {
       // classify='rating'に一致し、そのレートを待機画面と誤認して無警告で取り込む実例があった
       // (クラシック直後のフィーバー戦に、クラシックの変動後レートがそのまま入った)
       const prevRatingEnd = i > 0 && grouped[i - 1].rating ? grouped[i - 1].rating.t1 + 1.5 : 0;
-      for (let t = g.vs.t0 - 2; t >= Math.max(0.2, g.vs.t0 - 45, prevRatingEnd); t -= 1.5) {
-        await seekTo(t);
-        if (V.classify(V.frameToData(video, 192, 108)) !== 'rating') continue;
-        const p = V.parseNumber(V.readGlyphs(V.cropRegion(video, R.rating), 'fillink', TPL.ratingFont, V.NUM_SEG));
+      const qTimes = [];
+      for (let t = g.vs.t0 - 2; t >= Math.max(0.2, g.vs.t0 - 45, prevRatingEnd); t -= 1.5) qTimes.push(t);
+      for await (const [, v] of V.framesAt(video, qTimes, 'small')) {
+        if (V.classify(V.frameToData(v, 192, 108)) !== 'rating') continue;
+        const p = V.parseNumber(V.readGlyphs(V.cropRegion(v, R.rating), 'fillink', TPL.ratingFont, V.NUM_SEG));
         if (p.conf >= 0.7 && p.value != null && p.value >= 1000 && p.value <= 9999) {
           if (qPrev === p.value) { qVal = p.value; break; }
           qPrev = p.value;
@@ -1689,9 +1690,8 @@ async function analyze() {
         let seq = null;
         if (e.side || bestScore >= 0.7) {
           seq = [];
-          for (const sdt of [-1.2, -0.4, 0.4, 1.2, 2.0, 2.8]) {
-            await seekTo(e.t + sdt);
-            seq.push(frameJpeg(640));
+          for await (const [, v] of V.framesAt(video, [-1.2, -0.4, 0.4, 1.2, 2.0, 2.8].map(sdt => e.t + sdt))) {
+            seq.push(frameJpeg(640, v));
           }
         }
         m.racketEvents.push({ t: +e.t.toFixed(1), side: e.side, gauge: e.gauge, name: matched, score: +bestScore.toFixed(2), crop, seq });
@@ -1762,10 +1762,12 @@ async function analyze() {
       // フィーバーダブルス: 回線アイコンは「自分の行」(上/下)の右に出る → 上下どちらで読めたかも数える
       const dblConn = m.mode === 'fever_doubles';
       const rowHits = [0, 0];
-      for (let sIdx = 0; sIdx < nS; sIdx++) {
+      const cTimes = Array.from({ length: nS }, (_, k) => ct0 + (ct1 - ct0) * (k + 0.5) / nS);
+      let sIdx = 0;
+      for await (const [, v] of V.framesAt(video, cTimes)) {
         if (sIdx % 10 === 0) setProgress(t('試合 {0}: 回線を確認中… {1}/{2}', i + 1, sIdx, nS), null);
-        await seekTo(ct0 + (ct1 - ct0) * (sIdx + 0.5) / nS);
-        const cr = dblConn ? V.readConnectionDoubles(video) : V.readConnection(video, m.mode);
+        sIdx++;
+        const cr = dblConn ? V.readConnectionDoubles(v) : V.readConnection(v, m.mode);
         if (cr.ok) {
           vals.push(cr.level);
           if (dblConn) rowHits[cr.row - 1]++;
@@ -1774,7 +1776,7 @@ async function analyze() {
           if (!m.connCrops.some(c => c.level === cr.level)) {
             const R0 = m.mode && m.mode.startsWith('fever')
               ? { x: 356, y: dblConn && cr.row === 2 ? 122 : 14, w: 76, h: 78 } : { x: 26, y: 6, w: 74, h: 80 }; // conn領域+パディング10px
-            m.connCrops.push({ level: cr.level, img: regionJpeg(R0, 120) });
+            m.connCrops.push({ level: cr.level, img: regionJpeg(R0, 120, v) });
           }
         }
       }

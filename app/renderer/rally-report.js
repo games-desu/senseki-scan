@@ -58,7 +58,7 @@ function summarize(match) {
   const pts = match.points;
   const won = { me: 0, opp: 0 };
   const cls = { me: {}, opp: {} }, tot = { me: 0, opp: 0 };
-  const flag = { unknown: 0, same: 0, all: 0 };
+  const flag = { unknown: 0, same: 0, low: 0, all: 0 };
   // 終わり方: 自分の決め球 / 相手のミス（＝自分の得点）/ 相手の決め球 / 自分のミス（＝失点）
   const ends = { meWin: {}, oppMiss: {}, oppWin: {}, meMiss: {} };
   let noEnd = 0;
@@ -71,11 +71,12 @@ function summarize(match) {
       cls[s.side][s.cls] = (cls[s.side][s.cls] || 0) + 1;
       if (s.land) land.push({ s, p });
     }
-    RS.flags(p.shots).forEach((f, k) => {
+    RS.flags(p.shots, p.done).forEach((f, k) => {
       if (!f) return;
       flag.all++;
       if (f.includes('種別不明')) flag.unknown++;
       if (f.includes('同じ側が連続')) flag.same++;
+      if (f.includes('自信が低い')) flag.low++;
     });
     const last = p.shots[p.shots.length - 1];
     if (!last || !p.winner) noEnd++;
@@ -127,7 +128,7 @@ function render() {
     { label: '総打数', v: total, unit: '打', note: `自分${st.tot.me}・相手${st.tot.opp}` },
     { label: '平均ラリー', v: avg.toFixed(1), unit: '打', note: '1ポイントあたり' },
     { label: '最長ラリー', v: lp ? lp.shots.length : 0, unit: '打', note: lp ? `P${st.longest.no}（${lp.before || '-'} から・${lp.winner === 'me' ? '自分の得点' : lp.winner === 'opp' ? '相手の得点' : '得点不明'}）` : '-' },
-    { label: '要確認', v: st.flag.all, unit: '打', note: `不明${st.flag.unknown}・同じ側の連続${st.flag.same}`, flag: st.flag.all > 0 },
+    { label: '要確認', v: st.flag.all, unit: '打', note: `不明${st.flag.unknown}・同じ側の連続${st.flag.same}・自信が低い${st.flag.low}`, flag: st.flag.all > 0 },
   ];
   $('tiles').innerHTML = tiles.map(t => `<div class="tile${t.flag ? ' flag' : ''}">
     <span class="sub">${t.label}</span>
@@ -166,7 +167,7 @@ function render() {
   // ラリーの長さ
   const maxN = Math.max(1, ...pts.map(p => p.shots.length));
   $('bars').innerHTML = pts.map((p, i) => {
-    const flagged = RS.flags(p.shots).some(Boolean);
+    const flagged = RS.flags(p.shots, p.done).some(Boolean);
     const who = p.winner === 'me' ? '自分の得点' : p.winner === 'opp' ? '相手の得点' : '得点不明';
     return `<a href="${esc(editUrl(p.idx))}" class="${flagged ? 'flag' : ''}" aria-label="P${i + 1} ${esc(p.after)} ${p.shots.length}打 ${who}${flagged ? ' 要確認あり' : ''}" title="P${i + 1}（${esc(p.before)} → ${esc(p.after)}）${p.shots.length}打・${who}${flagged ? '・要確認あり' : ''}${p.done ? '・確認済み' : ''}">
       <span class="c num" style="font-size:12px; font-weight:700">${p.shots.length}</span>
@@ -197,7 +198,7 @@ function render() {
 
 // 要確認の打がある最初のポイント
 function firstFlagged(match) {
-  const p = match.points.find(x => RS.flags(x.shots).some(Boolean));
+  const p = match.points.find(x => RS.flags(x.shots, x.done).some(Boolean));
   return p ? p.idx : null;
 }
 

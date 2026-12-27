@@ -71,25 +71,75 @@ window.Vision = (() => {
     albumBar: { x: 880, y: 1004, w: 900, h: 38 },
   };
 
+  // ---- 1 コマにつき、録画からの取り出しは 1 回だけ（2026-12-27） ----
+  // <video> から描くたびに、GPU にある 1 コマ全体を取り出し直していて 1 回 10〜20 ミリ秒かかる。
+  // makeSeeker で飛んだコマは、最初に取り出した絵を次に飛ぶまで使い回す。
+  // 使い回すのは「192x108 の縮小」と「拡大縮小なしの切り抜き」だけ。原寸の絵から縮小し直すと
+  // 録画から直接縮小したときと画素が変わる（60 コマで実測）ので、それ以外は今までどおり録画から直接描く
+  let FRAMES = new WeakMap(); // video → {t, src, small: ImageData, full: 2d context}
+  const FULL = new WeakMap(); // video → 原寸の 2d context（作り直さず使い続ける）
+  const frameOf = video => {
+    const f = FRAMES.get(video);
+    return f && video.paused && !video.seeking && video.currentTime === f.t && video.currentSrc === f.src ? f : null;
+  };
+  const nativeRect = video => { const s = srcRect(video); return s.w === 1920 && s.h === 1080; };
+  function fullOf(video, f) {
+    if (f.full) return f.full;
+    let g = FULL.get(video);
+    if (!g || g.canvas.width !== video.videoWidth || g.canvas.height !== video.videoHeight) {
+      const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
+      FULL.set(video, g = c.getContext('2d', { willReadFrequently: true }));
+    }
+    g.drawImage(video, 0, 0);
+    return f.full = g;
+  }
+
+  // いま <video> に出ているコマの時刻（秒）。コマの中身は取り出さないので速い。分からなければ null
+  function shownTime(video) {
+    try { const f = new VideoFrame(video), t = f.timestamp / 1e6; f.close(); return t; } catch { return null; }
+  }
+  // seeked の合図のあとも、飛ぶ前のコマが少しの間残っていることがある（800 回に 1〜4 回・2026-12-27 実測）。
+  // 最初に取り出した絵を使い回すので、コマに付いた時刻が飛び先に合うまで待つ。before=飛ぶ前に出ていたコマの時刻。
+  // コマの間隔が長い録画では飛び先と離れていて正しいことがあるので、待つのは最長 0.2 秒（飛ぶ前と違うコマなら 0.02 秒）
+  // 待つのにタイマーは使わない（ウィンドウがほかの画面の裏に隠れると、タイマーは 1 秒おきまで遅くなる）
+  const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+  async function settle(video, t, before) {
+    for (const t0 = performance.now(); ;) {
+      const s = shownTime(video), ms = performance.now() - t0;
+      if (s === null || (s > t - 0.05 && s < t + 0.02) || ms >= (s === before ? 200 : 20)) return;
+      await breathe();
+    }
+  }
+
   // シーク後に「新しいフレームが実際に取得できた」ことまで保証するシーカー。
   // seekedだけ待つと、長時間のシーク連打でフレームが更新されなくなる不具合を踏む。
   // 対策: rVFC(発火すれば即) + 短いフォールバック + フレームハッシュ監視。
   // 異なる時刻へのシークでハッシュが3回連続同一ならステイルと判断し、srcを再設定して復旧する。
-  function makeSeeker(video) {
+  // probe: ハッシュを取る絵。このあと必ず使う絵にすると、録画からの取り出しが 1 回で済む
+  // （'small'=シーン分類用の 192x108／'full'=切り抜き用の原寸。原寸のまま切り抜けない録画では small にする）
+  function makeSeeker(video, probe = 'full') {
     let lastHash = null, sameCount = 0;
     const tiny = () => {
-      const c = document.createElement('canvas'); c.width = 48; c.height = 27;
-      const ctx = c.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(video, 0, 0, 48, 27);
-      const d = ctx.getImageData(0, 0, 48, 27).data;
-      let s = 0; for (let i = 0; i < d.length; i += 16) s = (s * 31 + d[i]) % 1000000007;
+      const f = { t: video.currentTime, src: video.currentSrc, small: null, full: null };
+      FRAMES.set(video, f);
+      let s = 0;
+      const add = d => { for (let i = 0; i < d.length; i += 16) s = (s * 31 + d[i]) % 1000000007; };
+      if (probe === 'full' && nativeRect(video)) {
+        const g = fullOf(video, f), W = video.videoWidth, H = video.videoHeight;
+        for (let k = 0; k < 27; k++) add(g.getImageData(0, Math.floor((k + 0.5) * H / 27), W, 1).data);
+      } else add((f.small = drawSmall(video, 192, 108)).data);
       return s;
     };
-    // seeked直後のdrawImageは新フレームを返す（実測）。稀に起きる持続的なステイルは下のハッシュ監視で復旧
-    const rawSeek = t => new Promise(res => {
-      video.addEventListener('seeked', () => res(), { once: true });
-      video.currentTime = t;
-    });
+    // seeked直後の短い間だけ残る前のコマは settle で待つ。稀に起きる持続的なステイルは下のハッシュ監視で復旧
+    const rawSeek = async t => {
+      FRAMES.delete(video);
+      const before = shownTime(video);
+      await new Promise(res => {
+        video.addEventListener('seeked', () => res(), { once: true });
+        video.currentTime = t;
+      });
+      await settle(video, t, before);
+    };
     return async t => {
       await rawSeek(t);
       let h = tiny();
@@ -112,6 +162,97 @@ window.Vision = (() => {
     };
   }
 
+  // ---- 先読み（2026-12-27） ----
+  // 録画を飛びながら読む処理は、ほとんどが「飛び終わるのを待つ時間」。同じ録画を別の <video> でも開き、
+  // 次に読む時刻へ先に飛ばしておくと待ちが減る。読む順番・時刻・判定は 1 つのときとまったく同じ
+  // （先読みが外れたら、正しい時刻へ飛び直すだけ）。1 なら元の <video> だけで、今までどおり 1 か所ずつ飛ぶ
+  let LANES = null; // null=自動
+  function setLanes(n) { LANES = n; }
+  // 自動: CPU のスレッド 4 つにつき 1 本・最大 3 本（4 本にしても速くならない）。メモリが 8GB 未満か、性能が分からないときは 1 本
+  function laneCount() {
+    if (LANES) return LANES;
+    const nav = typeof navigator === 'undefined' ? {} : navigator;
+    if (!(nav.deviceMemory >= 8)) return 1;
+    return Math.max(1, Math.min(3, Math.floor((nav.hardwareConcurrency || 0) / 4)));
+  }
+  // 追加で開いた <video> は、続けて使う間は開いたままにする（段階ごとに開き直すと、その時間が積もる）
+  let POOL = null; // {main, src, vs:[<video>], busy, wait, timer}
+  const shut = v => { v.removeAttribute('src'); v.load(); };
+  function dropPool() { if (!POOL) return; clearTimeout(POOL.timer); POOL.vs.forEach(shut); POOL = null; }
+  function openExtra(main, src) {
+    return new Promise(res => {
+      const v = document.createElement('video');
+      v.muted = true; v.preload = 'auto';
+      let timer;
+      const done = ok => { clearTimeout(timer); if (!ok) shut(v); res(ok ? v : null); };
+      timer = setTimeout(() => done(false), 15000);
+      v.addEventListener('loadeddata', () => done(v.videoWidth === main.videoWidth && v.duration === main.duration), { once: true });
+      v.addEventListener('error', () => done(false), { once: true });
+      v.src = src;
+    });
+  }
+  async function openLanes(main, probe) {
+    let n = laneCount();
+    const src = main.currentSrc;
+    if (POOL && POOL.wait) await POOL.wait;
+    if (POOL && POOL.busy) n = 1; // ほかの録画の読み取りが使っている間は 1 つで読む
+    else if (POOL && (POOL.main !== main || POOL.src !== src)) dropPool();
+    const pool = n > 1 && src ? (POOL ??= { main, src, vs: [] }) : null;
+    if (pool) {
+      clearTimeout(pool.timer); pool.busy = true;
+      const add = await Promise.all(Array.from({ length: Math.max(0, n - 1 - pool.vs.length) }, () => openExtra(main, src)));
+      pool.vs.push(...add.filter(Boolean));
+    }
+    const lanes = [main, ...(pool ? pool.vs.slice(0, n - 1) : [])].map(v => ({ v, seek: makeSeeker(v, probe), t: null, p: Promise.resolve(), dead: false }));
+    // 追加の <video> が途中で読めなくなったら（同時に開ける数の上限など）、その 1 本だけやめる
+    const guard = async (l, t) => {
+      let timer, onErr;
+      const fail = new Promise((_, rej) => { onErr = () => rej(new Error('video')); timer = setTimeout(onErr, 20000); l.v.addEventListener('error', onErr); });
+      try { await Promise.race([l.seek(t), fail]); } catch { l.dead = true; }
+      clearTimeout(timer); l.v.removeEventListener('error', onErr);
+    };
+    const go = (l, t) => { l.t = t; l.p = l.p.then(() => l.v === main ? l.seek(t) : guard(l, t)); };
+    return {
+      get n() { return lanes.length; },
+      // 時刻 t へ飛び終わった <video> を返す。next=続けて読む予定の時刻（近い順）。返した <video> は次の at() まで動かさない
+      async at(t, next = []) {
+        for (;;) {
+          for (let i = lanes.length - 1; i > 0; i--) if (lanes[i].dead) lanes.splice(i, 1);
+          next = next.slice(0, lanes.length - 1);
+          let cur = lanes.find(l => l.t === t);
+          if (!cur) go(cur = lanes.find(l => !next.includes(l.t)) || lanes[0], t);
+          for (const nt of next) {
+            if (lanes.some(l => l.t === nt)) continue;
+            const free = lanes.find(l => l !== cur && !next.includes(l.t));
+            if (free) go(free, nt);
+          }
+          await cur.p;
+          if (!cur.dead) return cur.v;
+        }
+      },
+      // 元の <video> は、先読みで飛んでいる途中なら終わるまで待ってから返す（呼び出し側が続けて飛ばすため）
+      async close() {
+        if (pool) {
+          pool.vs = pool.vs.filter(v => !lanes.some(l => l.v === v && l.dead) || shut(v));
+          pool.wait = Promise.all(lanes.map(l => l.p)).then(() => {
+            pool.busy = false; pool.wait = null;
+            pool.timer = setTimeout(() => { if (POOL === pool && !pool.busy) dropPool(); }, 3000);
+          });
+        }
+        await lanes[0].p;
+      },
+    };
+  }
+  // times の順に、その時刻へ飛び終わった <video> を渡す: for await (const [t, v] of framesAt(video, times))
+  async function* framesAt(main, times, probe) {
+    const lanes = await openLanes(main, probe);
+    try {
+      for (let i = 0; i < times.length; i++) yield [times[i], await lanes.at(times[i], times.slice(i + 1, i + lanes.n))];
+    } finally { await lanes.close(); }
+  }
+  // t0 から step ずつ足した時刻の並び（端数を変えないよう、掛け算でなく足し算で作る）
+  const stepTimes = (t0, step, ok) => { const a = []; for (let t = t0; ok(t); t += step) a.push(t); return a; };
+
   // ---- ゲーム画面の位置（配信レイアウト対応・2026-09-01） ----
   // 配信録画ではゲームが画面いっぱいとは限らない（枠・カメラ・チャットが同居する）。
   // 「フレームのどこがゲーム画面か」を割合(0〜1)で持ち、切り出しは全部ここを通す。
@@ -121,6 +262,7 @@ window.Vision = (() => {
   function setSourceRect(r) {
     SRC = (r && r.rw > 0 && r.rh > 0 && (r.rx !== 0 || r.ry !== 0 || r.rw !== 1 || r.rh !== 1))
       ? { rx: r.rx, ry: r.ry, rw: r.rw, rh: r.rh } : null;
+    FRAMES = new WeakMap();
   }
   function getSourceRect() { return SRC; }
   // 実ピクセルのゲーム画面矩形
@@ -131,6 +273,10 @@ window.Vision = (() => {
   }
 
   function frameToData(video, w, h) {
+    const f = w === 192 && h === 108 ? frameOf(video) : null;
+    return f ? (f.small ||= drawSmall(video, w, h)) : drawSmall(video, w, h);
+  }
+  function drawSmall(video, w, h) {
     const s = srcRect(video);
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -143,6 +289,8 @@ window.Vision = (() => {
     const s = srcRect(video);
     // 縦横は別係数（ゲーム画面が16:9ぴったりでない指定でも破綻させない）
     const kx = s.w / 1920, ky = s.h / 1080;
+    const f = kx === 1 && ky === 1 && [r.x, r.y, r.w, r.h].every(Number.isInteger) ? frameOf(video) : null;
+    if (f) return fullOf(video, f).getImageData(s.x + r.x, s.y + r.y, r.w, r.h);
     const c = document.createElement('canvas');
     c.width = r.w; c.height = r.h;
     const ctx = c.getContext('2d', { willReadFrequently: true });
@@ -844,12 +992,10 @@ window.Vision = (() => {
 
   // 1秒間隔で全編を分類し、同種の連続フレームをイベント窓にまとめる
   // （ステイルフレーム対策は makeSeeker 内で実施）
-  async function scan(video, { step = 1.0, onProgress, albumTpl } = {}) {
-    const seekTo = makeSeeker(video);
+  async function scan(main, { step = 1.0, onProgress, albumTpl } = {}) {
     const events = [];
     let cur = null;
-    for (let t = 0.2; t < video.duration; t += step) {
-      await seekTo(t);
+    for await (const [t, video] of framesAt(main, stepTimes(0.2, step, t => t < main.duration), 'small')) {
       let cls = classify(frameToData(video, 192, 108));
       // サンボショット等の黄色リボンバナーはwinnerパネルと配色が同じ → バナー検出が勝ったら棄却。
       // ただしスコア枠(x1582〜)に届かない左側のバナーは無関係（ダブルス勝敗画面の左側に
@@ -897,12 +1043,10 @@ window.Vision = (() => {
   // 「片方のスコア枠だけが黄色い」フレームを返す。両枠とも黄色=日向の砂などの偽物。
   // panelFont があれば黄色枠の数字が実際に読めることまで確認する。
   // isDoubles: ダブルスはスコア枠の位置/大きさが違う(dw1digit/dw2digit)ため専用領域で探す
-  async function locateWinner(video, t0, t1, panelFont, isDoubles) {
-    const seekTo = makeSeeker(video);
+  async function locateWinner(main, t0, t1, panelFont, isDoubles) {
     const r1 = isDoubles ? REGIONS.dw1digit : REGIONS.w1digit;
     const r2 = isDoubles ? REGIONS.dw2digit : REGIONS.w2digit;
-    for (let t = t1; t >= Math.max(0.2, t0); t -= 0.25) {
-      await seekTo(t);
+    for await (const [t, video] of framesAt(main, stepTimes(t1, -0.25, t => t >= Math.max(0.2, t0)))) {
       const y1 = frac(cropRegion(video, r1), 0, 0, r1.w, r1.h, isYellow);
       const y2 = frac(cropRegion(video, r2), 0, 0, r2.w, r2.h, isYellow);
       if (Math.max(y1, y2) > 0.15 && Math.min(y1, y2) < 0.08) {
@@ -924,11 +1068,9 @@ window.Vision = (() => {
   // 表示中を0.4s刻みで全走査し「最初の安定ラン(同値2回以上)=変動前」「最後の安定ラン=変動後」を採る。
   // レートは4桁なので value>=1000 で桁欠け読みを排除
   // パネル表示中を走査して「最初/最後の安定ラン」を拾う。maskモードと受理confは呼び出し側指定
-  async function ratingRuns(video, t0, t1, templates, modes, minConf) {
-    const seekTo = makeSeeker(video);
+  async function ratingRuns(main, t0, t1, templates, modes, minConf) {
     const seq = [];
-    for (let t = t0 + 0.2; t <= t1 + 4.0; t += 0.4) {
-      await seekTo(t);
+    for await (const [t, video] of framesAt(main, stepTimes(t0 + 0.2, 0.4, t => t <= t1 + 4.0), 'small')) {
       if (classify(frameToData(video, 192, 108)) !== 'rating') {
         if (t > t0 + 1.5) break; // パネル消滅
         continue; // 出現前
@@ -1246,26 +1388,50 @@ window.Vision = (() => {
   // バナーは横スライドし続けることがあるため、平行移動・部分クリップに強いこの方式で照合する
   function profileXcorr(a, b) {
     if (a.length < b.length) { const t = a; a = b; b = t; }
-    let best = 0;
-    const minOverlap = Math.floor(b.length * 0.7);
-    for (let off = -Math.floor(b.length * 0.3); off <= a.length - minOverlap; off++) {
-      let sa = 0, sb = 0, n = 0;
-      for (let i = 0; i < b.length; i++) {
-        const j = i + off;
-        if (j < 0 || j >= a.length) continue;
-        sa += a[j]; sb += b[i]; n++;
-      }
-      if (n < minOverlap) continue;
+    const la = a.length, lb = b.length, minOverlap = Math.floor(lb * 0.7);
+    // 1ずれぶんの相関（記録に残す値はこの式で出す）
+    const exact = off => {
+      const i0 = Math.max(0, -off), i1 = Math.min(lb, la - off), n = i1 - i0;
+      let sa = 0, sb = 0;
+      for (let i = i0; i < i1; i++) { sa += a[i + off]; sb += b[i]; }
       const ma = sa / n, mb = sb / n;
       let num = 0, da = 0, db = 0;
-      for (let i = 0; i < b.length; i++) {
-        const j = i + off;
-        if (j < 0 || j >= a.length) continue;
-        const xa = a[j] - ma, xb = b[i] - mb;
+      for (let i = i0; i < i1; i++) {
+        const xa = a[i + off] - ma, xb = b[i] - mb;
         num += xa * xb; da += xa * xa; db += xb * xb;
       }
-      if (da && db) best = Math.max(best, num / Math.sqrt(da * db));
+      return da && db ? num / Math.sqrt(da * db) : 0;
+    };
+    // 先に累積和を使った速い式で全部のずれを当たり、最大に並ぶずれだけ上の式で計算し直す。
+    // 列の値は整数（画素の数）なので速い式の誤差は 1e-12 未満 → 1e-9 の幅で拾えば最大値は全数計算と同じになる
+    const A = Float64Array.from(a), B = Float64Array.from(b);
+    const cum = v => {
+      const s1 = new Float64Array(v.length + 1), s2 = new Float64Array(v.length + 1);
+      for (let i = 0; i < v.length; i++) { s1[i + 1] = s1[i] + v[i]; s2[i + 1] = s2[i] + v[i] * v[i]; }
+      return [s1, s2];
+    };
+    const [a1, a2] = cum(A), [b1, b2] = cum(B);
+    const cand = [];
+    let top = 0;
+    for (let off = -Math.floor(lb * 0.3); off <= la - minOverlap; off++) {
+      const i0 = Math.max(0, -off), i1 = Math.min(lb, la - off), n = i1 - i0;
+      if (n < minOverlap || n <= 0) continue;
+      let p0 = 0, p1 = 0, p2 = 0, p3 = 0, i = i0;
+      for (; i + 3 < i1; i += 4) {
+        p0 += A[i + off] * B[i]; p1 += A[i + off + 1] * B[i + 1];
+        p2 += A[i + off + 2] * B[i + 2]; p3 += A[i + off + 3] * B[i + 3];
+      }
+      for (; i < i1; i++) p0 += A[i + off] * B[i];
+      const sa = a1[i1 + off] - a1[i0 + off], sb = b1[i1] - b1[i0];
+      const qa = n * (a2[i1 + off] - a2[i0 + off]), qb = n * (b2[i1] - b2[i0]);
+      const da = qa - sa * sa, db = qb - sb * sb;
+      if (da <= qa * 1e-6 || db <= qb * 1e-6) { cand.push(off, Infinity); continue; }   // ほぼ平ら: 速い式に頼らない
+      const s = (n * (p0 + p1 + p2 + p3) - sa * sb) / Math.sqrt(da * db);
+      if (s > top) top = s;
+      if (s >= top - 1e-9) cand.push(off, s);
     }
+    let best = 0;
+    for (let k = 0; k < cand.length; k += 2) if (cand[k + 1] >= top - 1e-9) best = Math.max(best, exact(cand[k]));
     return best;
   }
 
@@ -1301,8 +1467,11 @@ window.Vision = (() => {
   // gauges: 追跡するFVゲージ {キー: 領域}（省略=シングルスの L/R）。フィーバーダブルスは L1/L2/R1/R2 の4本を渡す。
   //   帰属結果は e.gauge にキーで入る。e.side は L/R のとき従来どおり me/opp、それ以外はキーそのもの
   // borders: HUD可視ゲートに使う黒罫（省略=シングルスの左右）
-  async function collectBanners(video, t0, t1, { step = 0.7, onProgress, dropMin = 0.18, gauges: gaugeRegs, borders } = {}) {
-    const seekTo = makeSeeker(video);
+  async function collectBanners(main, t0, t1, { step = 0.7, onProgress, dropMin = 0.18, gauges: gaugeRegs, borders } = {}) {
+    const lanes = await openLanes(main);
+    let video = main;
+    // 次に読む時刻はバナーの有無で変わる。無いほうがずっと多いので「無い」とみなして先読みする
+    const ahead = t => stepTimes(t, step, x => x < t1 && x < t + step * lanes.n);
     const events = [];
     let t = t0;
     const GR = gaugeRegs || { L: REGIONS.fvL, R: REGIONS.fvR };
@@ -1319,8 +1488,8 @@ window.Vision = (() => {
     // (2026-09-05 21-24-23: 141サンプル中 回線80 / 枡罫94・HUD非表示フレームの誤通過0)
     const hudOk = () => gaugeFrameVisible(video, borders);
     const sample = tt => { const g = { t: tt }; for (const k of KEYS) g[k] = gaugeFill(video, GR[k]); gauges.push(g); };
-    while (t < t1) {
-      await seekTo(t);
+    try { while (t < t1) {
+      video = await lanes.at(t, ahead(t + step));
       if (hudOk()) sample(t);
       const b = findBanner(video, null, bOpts);
       if (b) {
@@ -1331,13 +1500,15 @@ window.Vision = (() => {
         const inside = bb => bb.box.x0 > 8 && bb.box.x1 < bandW - 8;
         const profiles = [];
         if (inside(b)) profiles.push(b.profile);
-        await seekTo(t + 0.25);
+        // バナーが出ているときに読む時刻は決まっている（+0.25・+1.3・+2.6・次は +4.0）
+        const plan = [t + 1.3, t + 2.6, ...ahead(t + 4.0)];
+        video = await lanes.at(t + 0.25, plan);
         const b2 = findBanner(video, null, bOpts);
         if (b2 && inside(b2)) profiles.push(b2.profile);
         if (!profiles.length) {
           // 端接触しか取れない場合は前後を少し探す(それでも無ければ照合不能=未照合イベント扱い)
           for (const dt of [-0.4, -0.2, 0.45, 0.6]) {
-            await seekTo(t + dt);
+            video = await lanes.at(t + dt, plan);
             const b3 = findBanner(video, null, bOpts);
             if (b3 && inside(b3)) { profiles.push(b3.profile); break; }
           }
@@ -1345,13 +1516,13 @@ window.Vision = (() => {
         events.push({ t, profiles, side: null });
         // バナー表示中(スキップ区間)もゲージのエッジを見逃さないよう追加サンプル
         for (const dt of [1.3, 2.6]) {
-          await seekTo(t + dt);
+          video = await lanes.at(t + dt, plan.slice(plan.indexOf(t + dt) + 1));
           if (hudOk()) sample(t + dt);
         }
         t += 4.0; // 同一バナーの再ヒット回避
       } else t += step;
       if (onProgress) onProgress(t, t1);
-    }
+    } } finally { await lanes.close(); }
     // ---- side帰属: ゲージ時系列の「充填→空」エッジ検出方式(2026-08-29刷新) ----
     // 旧方式(バナー窓ごとの減少量比較)は、両者がほぼ同時に発動すると必ず誤る
     // (自分の発動でゲージが空→直後の相手バナーの窓で「自分側が減った」と誤読。
@@ -1424,7 +1595,7 @@ window.Vision = (() => {
     return matches.filter(m => m.rating); // レートパネルまで揃った試合のみ
   }
 
-  return { REGIONS, NUM_SEG, LOOSE, NAME_SIG, GLYPH, nameSig, nameSigScore, nameBand, sigFromBand, nameStrokes, glyphVec, nameGlyphs, readName, lum, makeSeeker, setSourceRect, getSourceRect, srcRect, frameToData, cropRegion, frac, classify, mask, segment, normalize, ncc,
+  return { REGIONS, NUM_SEG, LOOSE, NAME_SIG, GLYPH, nameSig, nameSigScore, nameBand, sigFromBand, nameStrokes, glyphVec, nameGlyphs, readName, lum, makeSeeker, framesAt, setLanes, laneCount, setSourceRect, getSourceRect, srcRect, frameToData, cropRegion, frac, classify, mask, segment, normalize, ncc,
            matchGlyph, readGlyphs, parseNumber, iconVec, textVec, matchIcon, VS_ICON_LEN, matchIconCard, matchIconCardAround, iconGray, iconCardMasked, detectDoublesVs, matchIconWh, nccWh, scan, groupMatches, findWinnerFrame, locateWinner,
            bannerOverlapsPanel, findPanelEnd, readRatingPair, readConnection, readConnectionDoubles,
            gaugeFill, gaugeFrameVisible, findBanner, captureStableBanner, profileXcorr, collectBanners, TW, TH };

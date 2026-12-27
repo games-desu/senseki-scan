@@ -11,6 +11,7 @@ const vm = require('vm');
 const { spawn } = require('child_process');
 const FarBall = require('./farball.js');
 const ShotColor = require('./shotcolor.js');
+const { rawFrames } = require('./highlight-node.js');
 const Slide = require('./slide.js');
 const GapFill = require('./gapfill.js');
 const SeqFix = require('./seqfix.js');
@@ -90,16 +91,8 @@ async function* frames(video, t0, t1, fps, srcFps = null) {
     '-vf', `${resample ? `fps=${fps},` : ''}scale=${W}:${H}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-',
   ]);
   ff.stderr.on('data', d => process.stderr.write(d));
-  let buf = Buffer.alloc(0), i = 0;
-  for await (const chunk of ff.stdout) {
-    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
-    while (buf.length >= FRAME_BYTES) {
-      const raw = buf.subarray(0, FRAME_BYTES);
-      buf = buf.subarray(FRAME_BYTES);
-      yield { t: +(t0 + i / fps).toFixed(4), i: i++,
-              img: { data: new Uint8ClampedArray(raw), width: W, height: H } };
-    }
-  }
+  let i = 0;
+  for await (const data of rawFrames(ff.stdout, FRAME_BYTES)) yield { t: +(t0 + i / fps).toFixed(4), i: i++, img: { data, width: W, height: H } };
 }
 
 const warnedFps = new Set(), warnedFar = new Set();   // 動画ごとに 1 回だけ警告する
