@@ -220,6 +220,9 @@ window.I18N = (() => {
     '文字辞書: +{0}枚 → 計{1}枚 / {2}文字（次回から初対戦の相手名も読めます）': 'Glyph dictionary: +{0} → {1} total / {2} characters (new opponents\' names can be read next time)',
     '修正内容をユーザー辞書に追加: {0} → 次回から自動認識に使われます': 'Added your corrections to your dictionary: {0} → used for recognition from next time',
     '[更新] 新しいバージョン v{0} をダウンロードしました。アプリを閉じると自動で更新されます': '[Update] Version v{0} has been downloaded. It is installed automatically when you close the app',
+    'v{0} のダウンロードを始めています': 'Starting the v{0} download', 'v{0} をダウンロード中': 'Downloading v{0}',
+    '{0}%（{1} / {2} MB）': '{0}% ({1} / {2} MB)', 'アプリを閉じると v{0} に更新されます': 'v{0} will be installed when you close the app',
+    '途中でアプリを閉じると、ダウンロードは最初からになります': 'If you close the app now, the download starts over',
     '[ハイライト] ': '[Highlights] ',
     // 録画の開始日時
     '録画の開始日時（各試合の日時はここに試合開始位置を足したもの。違っていたら直して「適用」）': 'Recording start time (each match time = this + its position in the video. If it is wrong, fix it and press Apply)',

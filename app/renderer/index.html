@@ -144,6 +144,18 @@
   #toast.err { border-left-color:var(--flag); }
   #toast b { display:block; font-size:15px; margin-bottom:2px; }
 
+  /* ---- 更新のダウンロード中の帯（画面の下）。使い方などの窓（z-index 30）が開いていても見えるよう手前に出す。
+     高さは renderUpdate() が --upd に入れ、本文の下端・お知らせ・窓をその分だけ上げて重ならないようにする ---- */
+  #updBar { display:none; position:fixed; left:0; right:0; bottom:0; z-index:40; background:var(--slot); padding:14px 24px 11px; gap:4px 18px; flex-wrap:wrap; align-items:baseline; justify-content:space-between; }
+  body.updating #updBar { display:flex; }
+  #updBar .track { position:absolute; left:0; right:0; top:0; height:4px; background:var(--line); }
+  #updBar .track div { height:100%; width:0%; background:var(--ball); transition:width .9s linear; }
+  #updBar .num { margin-left:18px; font:600 14px/1 var(--num); font-stretch:112%; font-variant-numeric:tabular-nums; }
+  body.updating .wrap { padding-bottom:calc(40px + var(--upd)); }
+  body.updating #toast { bottom:calc(28px + var(--upd)); }
+  body.updating .modal, body.updating #onboard { bottom:var(--upd); }
+  body.updating .onb-card { max-height:calc(90vh - var(--upd)); }
+
   /* ---- 確認画面: 切り替えの帯 ---- */
   #viewBar { gap:10px; flex-wrap:wrap; align-items:center; }
   #viewBar button.active { background:var(--raise); border-color:var(--ink); font-weight:700; }
@@ -468,6 +480,11 @@
 </div>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="updBar">
+  <div class="track" id="updTrack" role="progressbar" aria-labelledby="updMsg" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+  <span><b id="updMsg"></b><span class="num" id="updNum"></span></span>
+  <span class="sub">途中でアプリを閉じると、ダウンロードは最初からになります</span>
+</div>
 <video id="video" muted preload="auto"></video>
 <div id="combo"></div>
 <div id="lightbox">
@@ -2780,9 +2797,24 @@ $('bugSave').addEventListener('click', async () => {
   if (r.ok) setProgress(t('レポートを保存しました: {0}', r.path), null);
 });
 window.api.appVersion().then(v => { $('ver').textContent = 'v' + v; });
+// 更新のダウンロード中の帯。p = { version, transferred, total }、終わったとき・失敗したときは null
+let UPD = null;
+function renderUpdate() {
+  document.body.classList.toggle('updating', !!UPD);
+  if (!UPD) return;
+  const mb = n => Math.round(n / 1e6);
+  const pct = UPD.total ? Math.min(100, Math.floor(UPD.transferred / UPD.total * 100)) : 0;
+  $('updMsg').textContent = UPD.total ? t('v{0} をダウンロード中', UPD.version) : t('v{0} のダウンロードを始めています', UPD.version);
+  $('updNum').textContent = UPD.total ? t('{0}%（{1} / {2} MB）', pct, mb(UPD.transferred), mb(UPD.total)) : '';
+  $('updTrack').setAttribute('aria-valuenow', pct);
+  $('updTrack').firstElementChild.style.width = pct + '%';
+  document.body.style.setProperty('--upd', $('updBar').offsetHeight + 'px');
+}
+if (window.api.onUpdateProgress) window.api.onUpdateProgress(p => { UPD = p; renderUpdate(); });
+I18N.onChange(renderUpdate);
 if (window.api.onUpdateDownloaded) {
   window.api.onUpdateDownloaded(v => {
-    $('progPanel').style.display = 'block';
+    showToast(t('アプリを閉じると v{0} に更新されます', v), { ms: 8000 });
     log(t('[更新] 新しいバージョン v{0} をダウンロードしました。アプリを閉じると自動で更新されます', v));
   });
 }

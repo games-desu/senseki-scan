@@ -87,6 +87,15 @@ app.whenReady().then(() => {
   autoUpdater.autoDownload = false;
   const updaterStatePath = () => path.join(app.getPath('userData'), 'updater.json');
   const loadUpdaterState = () => { try { return JSON.parse(fs.readFileSync(updaterStatePath(), 'utf8')); } catch { return {}; } };
+  // ダウンロード中の進み具合を、画面の下の帯とタスクバーに出す（p=null で消す）。
+  // v1.2.0 までは終わるまで何も出ず、「今すぐ更新を押しても変わらない」と見えて途中で閉じられた（閉じると最初からになる）
+  let updatingTo = null;
+  const showUpdateProgress = p => {
+    if (!win || win.isDestroyed()) return;
+    win.setProgressBar(!p ? -1 : p.total ? Math.min(1, p.transferred / p.total) : 2); // 2 = 長さが分からない間の動く表示
+    win.webContents.send('update-progress', p && { version: updatingTo, transferred: p.transferred, total: p.total });
+  };
+  autoUpdater.on('download-progress', p => showUpdateProgress(p));
   autoUpdater.on('update-available', async info => {
     if (loadUpdaterState().skipVersion === info.version) return;
     // Releaseの説明文（GitHubはHTML・手動時はmarkdownの可能性）→ ダイアログ向けに「・」箇条書き化
@@ -118,7 +127,10 @@ app.whenReady().then(() => {
       noLink: true,
     });
     if (response === 0) {
+      updatingTo = info.version;
+      showUpdateProgress({ transferred: 0, total: 0 });
       autoUpdater.downloadUpdate().catch(e => {
+        showUpdateProgress(null);
         dialog.showMessageBox(win, { type: 'error', title: tm('アップデート'), message: tm('更新のダウンロードに失敗しました'), detail: String(e && e.message || e) });
       });
     } else if (response === 2) {
@@ -128,6 +140,7 @@ app.whenReady().then(() => {
     }
   });
   autoUpdater.on('update-downloaded', async info => {
+    showUpdateProgress(null);
     const { response } = await dialog.showMessageBox(win, {
       type: 'info',
       title: tm('アップデート'),

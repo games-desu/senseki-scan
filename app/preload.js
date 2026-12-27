@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   saveText: (defaultName, content) => ipcRenderer.invoke('save-text', defaultName, content),
   appVersion: () => ipcRenderer.invoke('app-version'),
   isDev: () => ipcRenderer.invoke('is-dev'),
+  onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (ev, p) => cb(p)),
   onUpdateDownloaded: (cb) => ipcRenderer.on('update-downloaded', (ev, version) => cb(version)),
   // ハイライト生成（同梱ffmpeg）
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },
