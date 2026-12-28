@@ -1,0 +1,10 @@
+- ラリー解析（シングルス）の結果を SENSEKI FEVER に取り込めるようになりました（「FEVER用にコピー」か「FEVER用に書き出す」）
+- ラリー解析の判定を改善しました。打がほとんど出なかったラケットファクトリーのコートにも対応しました
+- ラリー解析の「CSVを書き出す」はなくしました。戦績CSVは今までどおり書き出せます
+- 更新のダウンロード中に進み具合を表示します（次の更新から）
+- ラリー解析は引き続きβ版です。誤りが残るので、手直ししてから使ってください（録画は FHD 60fps・ゲームの音入りで）
+- Singles rally analysis can now be sent to SENSEKI FEVER (copy it or save it as a file)
+- Rally analysis is more accurate, and now works on the Racket Factory court, where most shots were missed
+- The rally analysis CSV export was removed. Match CSV export works the same as before
+- Update downloads now show their progress (starting with the next update)
+- Rally analysis is still a beta: mistakes remain, so please review the results (record in FHD 60 fps with game audio)

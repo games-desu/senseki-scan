@@ -317,8 +317,6 @@ $('bDone').onclick = async () => {
 };
 
 // ---- SENSEKI FEVER 用の送信データ（JSON・全ポイント。打が 0 本のポイントも入る）。コピーとファイルの2通りで、中身は同じ ----
-// 取り込む側（SENSEKI FEVER）が未公開なので、ボタンは開発版だけに出す。公開したらこの行と html の display:none を外す
-if (API.isDev) API.isDev().then(dev => { if (dev) for (const id of ['bFeverCopy', 'bFever']) $(id).style.display = ''; });
 async function feverUpload() {
   await flushSave();
   const up = RS.toUpload(S);

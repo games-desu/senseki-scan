@@ -2646,4 +2646,4 @@ NEARHUE だけで増える余分が、OUTERDROP を足すとどう消えるか(�
 
 - 画面の「中止」: ポイントの解析中（3 つ同時）に押すと、解析本体と ffmpeg 3 つがすぐ消える。続けて同じ録画を始め直せる
 - 試していないもの: 実際の別の PC（上の「性能の低い PC」は、この PC の CPU を絞っただけ）、メモリが本当に足りない状態
-- main（v1.1.0）との合流（v1.2.0）で、`rally-edit.html`・`rally-report.html` の β版の帯と `docs/manual.md` の所要時間・誤りの多さの文を今の版に合わせて直した。「FEVER用に書き出す」は、取り込む側（SENSEKI FEVER）が未公開なので公開版では隠し、開発版（`app.isPackaged` が false）だけに出す
+- main（v1.1.0）との合流（v1.2.0）で、`rally-edit.html`・`rally-report.html` の β版の帯と `docs/manual.md` の所要時間・誤りの多さの文を今の版に合わせて直した。「FEVER用に書き出す」は、取り込む側（SENSEKI FEVER）が未公開なので v1.2.0 の公開版では隠し、開発版（`app.isPackaged` が false）だけに出した（v1.3.0 で公開版にも出した）
