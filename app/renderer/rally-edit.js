@@ -17,7 +17,6 @@ const API = window.api || {
   rallySave: async () => ({ ok: true }),
   rallyImport: async () => ({ ok: false, ids: [] }),
   rallyPickVideo: async () => ({ ok: false }),
-  saveCsv: async (name, content) => { console.log(name + '\n' + content); return { ok: false }; },
 };
 
 let fileId = null, S = null;       // 開いている保存ファイル
@@ -317,25 +316,28 @@ $('bDone').onclick = async () => {
   else { render(); setStatus('全部のポイントが確認済みになりました'); }
 };
 
-// ---- CSV（SENSEKI FEVER 向け・1打1行）----
-$('bCsv').onclick = async () => {
-  await flushSave();
-  const onlyDone = $('onlyDone').checked;
-  const csv = RS.toCsv(S, { onlyDone });
-  const n = csv.trim().split('\n').length - 1;
-  if (!n) { setStatus(onlyDone ? '確認済みのポイントがまだありません' : '書き出す打がありません', true); return; }
-  const r = await API.saveCsv(S.video.name.replace(/\.[^.]+$/, '') + '_rally.csv', csv);
-  if (r.ok) setStatus(`${n} 打を書き出しました`);
-};
-
-// ---- SENSEKI FEVER 用の送信ファイル（JSON・全ポイント。打が 0 本のポイントも入る）----
+// ---- SENSEKI FEVER 用の送信データ（JSON・全ポイント。打が 0 本のポイントも入る）。コピーとファイルの2通りで、中身は同じ ----
 // 取り込む側（SENSEKI FEVER）が未公開なので、ボタンは開発版だけに出す。公開したらこの行と html の display:none を外す
-if (API.isDev) API.isDev().then(dev => { if (dev) $('bFever').style.display = ''; });
-$('bFever').onclick = async () => {
+if (API.isDev) API.isDev().then(dev => { if (dev) for (const id of ['bFeverCopy', 'bFever']) $(id).style.display = ''; });
+async function feverUpload() {
   await flushSave();
   const up = RS.toUpload(S);
   const nPts = up.matches.reduce((a, m) => a + m.points.length, 0);
-  if (!nPts) { setStatus('書き出すポイントがありません', true); return; }
+  if (!nPts) { setStatus('書き出すポイントがありません', true); return null; }
+  return { up, nPts };
+}
+$('bFeverCopy').onclick = async () => {
+  const d = await feverUpload();
+  if (!d) return;
+  // CSV のコピー（index.html）と同じく、メイン側のクリップボードを使う
+  const r = API.copyText ? await API.copyText(JSON.stringify(d.up)) : null;
+  if (!r || !r.ok) { setStatus('コピーできませんでした。「FEVER用に書き出す」でファイルにしてください', true); return; }
+  setStatus(`${d.up.matches.length} 試合（${d.nPts} ポイント）をコピーしました。SENSEKI FEVER のラリー解析の取り込みで「クリップボードから読み込む」を押してください`);
+};
+$('bFever').onclick = async () => {
+  const d = await feverUpload();
+  if (!d) return;
+  const { up, nPts } = d;
   if (!API.saveJson) { setStatus('この画面では書き出せません', true); return; }
   // ファイル名に録画の名前は使わない（中身と同じく、録画の名前を外へ出さない）
   const day = (up.matches.find(m => m.playedAt)?.playedAt || '').slice(0, 10).replace(/-/g, '') || 'rally';
