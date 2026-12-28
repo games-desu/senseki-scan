@@ -1,10 +1,18 @@
-# SENSEKI SCAN 実装ステータス（2026-12-27時点）
+# SENSEKI SCAN 実装ステータス（2026-12-28時点）
 
 次セッションへの引き継ぎ用サマリー。**このファイルを最初に読めば全体像が掴める**ように保つ。
 分野別の詳細は各ドキュメントへ（末尾の索引）。
 
 ## 1. 本体アプリ（app/・Electron）
 **バージョン: v1.2.0（2026-12-27発行・https://github.com/games-desu/senseki-scan/releases/tag/v1.2.0・Latest・ラリー解析の判定と速さ、戦績の読み取りの速さ・docs/release-notes-1.2.0.md）／ v1.1.0公開済み（2026-12-08・https://github.com/games-desu/senseki-scan/releases/tag/v1.1.0・見た目の刷新とラリー解析のβ版・docs/release-notes-1.1.0.md）／ v1.0.16公開済み（2026-12-02・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.16・verify-release ローカル/リモートOK・レート後を次試合のレート前で補完したとき証拠画像も次試合のレート前に差し替え＋ラベル＝ゆたろーさん報告・release/1.0.16 ブランチ＝v1.0.15 に修正だけ載せて発行・docs/release-notes-1.0.16.md）／ v1.0.15公開済み（2026-11-02・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.15・verify-release OK・回線切れで終わった試合の次の試合に前の相手が付く件＝ぴんやさん報告・release/1.0.15 ブランチ＝v1.0.14 に修正だけ載せて発行・docs/release-notes-1.0.15.md）／ v1.0.14公開済み（2026-11-02・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.14・verify-release OK・起動時のウィンドウ位置を前回閉じた場所に戻す＝Tくん要望・v1.0.13 に修正だけ載せた release/1.0.14 ブランチから発行・docs/release-notes-1.0.14.md）／ v1.0.13公開済み（2026-10-04・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.13・ファイル名の日時の誤読修正＝Twitch VOD のDL名を 9077年と読んだ件・docs/release-notes-1.0.13.md）／ v1.0.12公開済み（2026-09-22 10:5x・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.12・Latest・verify-release ローカル/リモートOK・UIの英語化＝i18n.js の辞書方式・OSの言語で自動＋右上で切替・固有名は表示だけ英語でCSVは日本語のまま・docs/release-notes-1.0.12.md）／ v1.0.11公開済み（2026-09-22 08:5x・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.11・Latest・verify-release ローカル/リモートOK・英語版画面の対応＝英語の手札を同梱辞書へ＋なし/ありの片側だけの見た目は要確認＋部門の教えるサイクル・docs/release-notes-1.0.11.md）／ v1.0.10公開済み（2026-09-21 05:4x・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.10・Latest・verify-release ローカル/リモートOK・ハイライト生成のダブルスバッジの顔切れ修正＋対戦相手の表示/ファイル名・docs/release-notes-1.0.10.md）／ v1.0.9公開済み（2026-09-10・レート連鎖が画面読みを上書きしていた件＋ゲーム画面が小さい録画への案内・docs/release-notes-1.0.9.md）／ v1.0.8公開済み（2026-09-10 01:5x・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.8・verify-release ローカル/リモートOK・ぴんやさん報告2件＝レート変動後が変動前のまま／ミラー戦で相手ヘイホーが青判定・docs/release-notes-1.0.8.md）／ v1.0.7公開済み（2026-09-09 00:0x・https://github.com/games-desu/senseki-scan/releases/tag/v1.0.7・verify-release ローカル/リモートOK・docs/release-notes-1.0.7.md・フィーバーダブルス対応＝4人ぶんのラケット＋勝敗パネル棄却の修正＋回線アイコンで自分の行）／ v1.0.6公開済み（2026-09-08・ダブルスがシングルス扱いになる不具合＝部門ボード優先＋名前帯での判定）／ v1.0.5公開済み（2026-09-07・VSカード窓の位置ずれ修正＝両側とも巨体キャラの試合の取り逃し）／ v1.0.4公開済み（2026-09-07・CSVコピーの手応え＋キャサリン自分側の手札）／ v1.0.1公開済み（2026-09-06 02:5x・FVゲージside帰属の根本修正＋トランジション既定0.3秒＋配信元 games-desu・Latest）／ v1.0.0公開済み（2026-09-05 19:4x 発行し直し・初公開は 1.0.0 表記にしたいというユーザー要望で、1.0.1の内容を 1.0.0 として再ビルド→ v1.0.1 と旧 v1.0.0 のリリース/タグは削除。verify-release 両側OK・Latest）／ v0.3.16公開済み（2026-09-02・バナーのリボン判定を色非依存に＋ゲーム画面の位置指定。v0.3.15=ダブルス解析のクラッシュ修正）**
+
+### 未リリース（2026-12-28・feat/rally-ident）：ラリー解析の精度
+新しい録画（シングルス 8 試合・ダブルス 25 試合・374 点）で公開版の答え合わせをし、見つかった不具合を直して、正解 3,484 打を足して学習し直した。
+- 線が黄色と黒のしま模様のコート（ラケットファクトリー）で打がほとんど出なかったのを直した（`camrefine.js`・`trail.js`・`rally-node.js`。`STRIPECAM=0` で外せる）
+- サーブの側をタイブレークの順番に合わせる（`rally-model.js`・`rally-match.js`。`SERVEORDER=0` で外せる）
+- 係数 `rally-model.json` を入れ替えた。音を使う版の `dp.bias` は 2 → 1.5
+- 打点・側・球種が全部合う割合: 学習に入れていない 12/26 の録画 93.8 → 96.2%、今までのシングルス 5 本 83.6 → 89.2%、今までのダブルス 4 本は 84.3% のまま、新しいダブルスの採点用 28 点は公開版 64.8 → 90.1%（同じ試合を抜いて測った値）
+詳しい数字と残っている弱点は docs/rally-analysis.md の「新しい録画で答え合わせをして、直して、正解を足した（2026-12-28）」。アプリの画面からは動かしていない。
 
 ### v1.2.0（2026-12-27・docs/release-notes-1.2.0.md）：ラリー解析の判定と速さ、戦績の読み取りの速さ
 feat/rally-ident を main（v1.1.0）に合流。打球音と映像の学習モデルで打点・側・球種を決め直す仕上げ、確からしさ 0.7 未満の打への「要確認」、ポイントの同時解析（最大3・PC に合わせて自動）、戦績の読み取りの先読み（最大3本・自動）。

@@ -395,9 +395,9 @@ function voteFeats(D, t, sd, tp, tn) {
 
 // ───────────────────────── 並びを選ぶ（動的計画法） ─────────────────────────
 const lsig = x => x > 0 ? -Math.log1p(Math.exp(-x)) : x - Math.log1p(Math.exp(x));
-function chooseSeq(T, hit, side, o) {
+function chooseSeq(T, hit, side, o, first = null) {   // first: 最初の打（サーブ）の側が分かっているとき。違う側から始まる並びを避ける
   const K = []; T.forEach((t, i) => { const s = side[i] * o.ss; K.push({ t, side: 'me', v: hit[i] + lsig(-s) + o.bias }, { t, side: 'opp', v: hit[i] + lsig(s) + o.bias }); });
-  const n = K.length, f = K.map(k => k.v), b = new Array(n).fill(-1);
+  const n = K.length, f = K.map(k => first && k.side !== first ? k.v - SERVE_COST : k.v), b = new Array(n).fill(-1);
   for (let j = 0; j < n; j++) for (let i = j - 1; i >= 0; i--) {
     const g = K[j].t - K[i].t; if (g > 6) break; if (g < 0.17) continue;
     let c = g < 0.3 ? 1.5 : 0;
@@ -408,11 +408,36 @@ function chooseSeq(T, hit, side, o) {
   const out = []; for (; j >= 0; j = b[j]) out.push({ t: K[j].t, side: K[j].side }); return out.reverse();
 }
 
+// ───────────────────────── サーブの順番 ─────────────────────────
+// この得点の付け方（7 点先取・デュースあり）では、サーブは最初の 1 点だけ片方、そのあとは 2 点ずつ交代する。だから、どちらの側のサーブかは得点の合計で決まる。
+// serveTurns(points) → ポイントごとの { m: 何試合目か, turn: 0 = その試合の最初のサーブと同じ側 / 1 = 反対側 / null = 分からない }
+const SERVE_COST = 8, SERVE_LEAD = 3, SERVE_RATE = 2 / 3;
+function serveTurns(points) {
+  let m = -1, k = null; return points.map(p => {
+    const s = String(p.scoreBefore || ''), n = /^(\d+) - (\d+)$/.exec(s), was = k;
+    if (n) k = +n[1] + +n[2];
+    else { const adv = /Adv/.test(s), deuce = /デュース/.test(s); k = !adv && !deuce ? null : was == null ? null : Math.max(12, was + 1); if (k != null && k % 2 !== (adv ? 1 : 0)) k++; }   // デュースは合計が偶数、アドバンテージは奇数
+    if (m < 0 || (n && (was == null || k <= was))) m++;                             // 得点の合計が戻ったら次の試合
+    return { m, turn: k == null ? null : ((k + 1) >> 1) % 2 };
+  });
+}
+// firsts[i] = そのポイントの最初の打の側（無ければ null）。試合ごとの多数決で最初のサーブの側を決め、順番と合わないポイントだけ { i: 正しい側 } で返す
+function serveFix(points, firsts) {
+  const T = serveTurns(points), V = new Map(), out = {}, other = { me: 'opp', opp: 'me' };
+  T.forEach(({ m, turn }, i) => { if (turn == null || !firsts[i]) return; const v = V.get(m) || V.set(m, { me: 0, opp: 0 }).get(m); v[turn ? other[firsts[i]] : firsts[i]]++; });
+  T.forEach(({ m, turn }, i) => {
+    const v = V.get(m); if (turn == null || !firsts[i] || !v) return; const a = v.me > v.opp ? 'me' : 'opp', n = v.me + v.opp;
+    if (2 * v[a] - n < SERVE_LEAD || v[a] < n * SERVE_RATE) return;                             // 票が少ない・割れている試合では使わない
+    const side = turn ? other[a] : a; if (side !== firsts[i]) out[i] = side;
+  });
+  return out;
+}
+
 // ───────────────────────── まとめ ─────────────────────────
 function pointAudio(model, A, r) { const k0 = Math.max(0, ctr(r.t0 - 1)), k1 = Math.max(k0, ctr(r.t1 + 1)), z = Array.from(hitZ(model, A, k0, k1)); return { z, t: z.map((_, i) => tof(k0 + i)) }; }
-function sequence(model, r, A, q = prep(r)) {
+function sequence(model, r, A, q = prep(r), first = null) {
   const Z = A && pointAudio(model, A, r), S = A ? model.a : model.v, T = A ? candsAudio(r, Z) : candsVisual(r); if (!T.length) return [];
-  const X = hitFeats(r, T, Z, q); return chooseSeq(T, X.map(x => gbRaw(S.hit, x)[0]), X.map(x => gbRaw(S.side, x)[0]), S.dp);
+  const X = hitFeats(r, T, Z, q); return chooseSeq(T, X.map(x => gbRaw(S.hit, x)[0]), X.map(x => gbRaw(S.side, x)[0]), S.dp, first);
 }
 // 1 ポイントの新しい rally を作る。A = 音（ずれを直したもの）か null。V = votes() の結果。noFever = フィーバーはバナーで決めるので選ばない
 // 着弾は fuse と同じ見積もりを、新しい並びの「次の打」までの区間で取り直す（mods = rally-node の loadModules()）
@@ -428,8 +453,8 @@ function landings(r, { Court, RallyFuse }) {
 const SLIDE_MIN = 0.5;
 // 次の打があるのにコートの外（ダブルスライン・ベースラインから LAND_OUT m より外）へ落ちた着弾は、読み違い。最後の打だけは本当のアウトなので残す
 const LAND_OUT = 1, farOut = (l, C) => l.X != null && (Math.abs(l.X) > C.X_DBL + LAND_OUT || Math.abs(l.Z) > C.Z_BASE + LAND_OUT);
-function apply(model, r, { A = null, V = null, noFever = true, mods = null } = {}) {
-  const old = r.rally || [], q = prep(r), seq = sequence(model, r, A, q); if (!seq.length) return null;
+function apply(model, r, { A = null, V = null, noFever = true, mods = null, first = null } = {}) {
+  const old = r.rally || [], q = prep(r), seq = sequence(model, r, A, q, first); if (!seq.length) return null;
   const S = A ? model.a : model.v, P = A ? seq.map(h => clsP(model, A, h.t)) : null, X = clsFeats(r, seq, V, P, q);
   // 着弾などを引き継ぐ相手: 同じ側で 0.45 秒以内の近い打。1 つの打は 1 回だけ
   const pair = new Map(), used = new Set(), c = [];
@@ -450,4 +475,4 @@ function apply(model, r, { A = null, V = null, noFever = true, mods = null } = {
   });
 }
 
-module.exports = { SR, HOP, NB, ctr, tof, MelStream, normMel, decodeAudio, unpack, loadModel, hitZ, clsP, gbRaw, audioLag, lagCurve, shifted, votes, votesFrom, saveVotes, loadVotes, grab, prep, candsAudio, candsVisual, hitFeats, clsFeats, chooseSeq, pointAudio, sequence, apply };
+module.exports = { SR, HOP, NB, ctr, tof, MelStream, normMel, decodeAudio, unpack, loadModel, hitZ, clsP, gbRaw, audioLag, lagCurve, shifted, votes, votesFrom, saveVotes, loadVotes, grab, prep, candsAudio, candsVisual, hitFeats, clsFeats, chooseSeq, serveTurns, serveFix, pointAudio, sequence, apply };

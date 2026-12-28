@@ -62,7 +62,8 @@ function applyFever(rally, banners, t0, t1) {
 // 音のずれ（録画によって音声が 10 秒遅れていることがある）は試合全体の打点を使って推定するので、ポイントごとではなく最後にまとめて掛ける。
 // 決め直す前の並びは p<idx>.json の rally0 に残す（掛け直しと比較のため）。RALLYMODEL=0 で外せる。
 // 学習に使った録画がすべて FHD 60fps なので、それ以外の録画には掛けない（今までの結果のまま）。
-async function polish({ video, outDir, idxs, votes, banners, onStep }) {
+// points = 録画全体のポイントの一覧（idxs の番号で引く）。渡すと、サーブの順番に合わないポイントを、正しい側のサーブから始まる並びで決め直す
+async function polish({ video, outDir, idxs, votes, banners, onStep, points }) {
   const model = RallyModel.loadModel(); if (!model) return { skipped: 'no-model' };
   const ff = findFfmpeg(), mods = loadModules(), P = [], out = {}, step = done => onStep && onStep({ done, total: idxs.length });
   step(0);
@@ -77,15 +78,24 @@ async function polish({ video, outDir, idxs, votes, banners, onStep }) {
     const raw = await RallyModel.decodeAudio(video, ff);
     lag = RallyModel.audioLag(model, raw, P.flatMap((p, k) => (seen[k] || p.base.rally).map(h => h.t))); if (lag.lag != null) A = RallyModel.shifted(raw, lag.lag);
   } catch (e) { lag = { error: String(e && e.message || e) }; }                 // 音声の無い録画など。映像だけの結果を使う
+  const made = [];
+  for (let k = 0; k < P.length; k++) { made.push(P[k].V && (A ? RallyModel.apply(model, P[k].base, { A, V: P[k].V, mods }) : seen[k])); step(k + 1); }
+  // サーブの順番（2026-12-28）: 得点から決まるサーブの側と違う側から始まっているポイントは、最初の打が余分か、サーブを見逃しているか、側が逆。側を決めて並びを選び直す
+  const served = [];
+  if (points && process.env.SERVEORDER !== '0') {
+    const firsts = points.map(() => null); P.forEach((p, k) => { if (made[k] && made[k][0]) firsts[p.i] = made[k][0].side; });
+    const fix = RallyModel.serveFix(points, firsts);
+    P.forEach((p, k) => { const first = fix[p.i], x = first && RallyModel.apply(model, p.base, { A, V: p.V, mods, first }); if (x && x[0].side === first) { made[k] = x; served.push(p.i); } });
+  }
   for (let k = 0; k < P.length; k++) {
-    const { i, r, V, base } = P[k], rally = V && (A ? RallyModel.apply(model, base, { A, V, mods }) : seen[k]);
+    const { i, r } = P[k], rally = made[k];
     if (rally) {
       if (banners) applyFever(rally, banners, r.t0, r.t1);
       r.rally = rally; r.model = { audio: !!A, lag: A ? lag.lag / 100 : null }; fs.writeFileSync(path.join(outDir, `p${i}.json`), JSON.stringify(r, null, 1));
     }
-    out[i] = r; step(k + 1);
+    out[i] = r;
   }
-  return { audio: !!A, lag, points: out };
+  return { audio: !!A, lag, served, points: out };
 }
 
 const rallyRow = rally => (rally || []).map(h => ({ t: h.t, side: h.side, cls: h.cls, src: h.src, serve: !!h.serve, suspect: h.suspect || null, from: h.from, land: h.land, racket: h.racket, clsColor: h.clsColor, apex: h.apex, apexTrail: h.apexTrail, p: h.p }));
@@ -220,7 +230,7 @@ async function run(opts) {
   if (jobs > 1 && tasks.length > 1) left = await measureAll(tasks.map(t => ({ ...t, scan: () => scanOf(t) })), jobs, { onDone, commit });
   for (const t of left.rest) { commit(t, left.ready.get(t.i) || await measure({ ...t, scan: scanOf(t) })); onDone(t.i); }
   if (useModel && summary.length) try {
-    const res = await polish({ video, outDir, idxs: summary.map(q => q.idx), banners, onStep: opts.onPolish,
+    const res = await polish({ video, outDir, idxs: summary.map(q => q.idx), banners, points, onStep: opts.onPolish,
       votes: i => { const f = voteFile(i); if (!votesOk.has(i)) return null; const v = RallyModel.loadVotes(f); fs.rmSync(f, { force: true }); return v; } });
     for (const row of summary) if (res.points && res.points[row.idx]) row.rally = rallyRow(res.points[row.idx].rally);
     if (!res.skipped) console.log(`仕上げ: 音${res.audio ? `あり（ずれ ${(res.lag.lag / 100).toFixed(2)} 秒）` : 'なし'}`);

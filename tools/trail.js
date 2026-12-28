@@ -67,6 +67,8 @@ window.Trail = (() => {
   // カメラモデルでライン位置は分かるので、そこを白分岐から外す。
   const lineNear = new Uint8Array(W * H);
   const netNear = new Uint8Array(W * H);   // ネットの白帯だけ（色相分岐の淡い画素を落とす・effectMask）
+  const stripeNear = new Uint8Array(W * H); // しま模様の線のコートだけ: 手前と奥のエンドラインまで伸びた中央の線と、奥の壁ぎわの黄黒の帯
+  const isStripe = cam => !!(cam && typeof cam.rsrc === 'string' && cam.rsrc.startsWith('stripe'));
   function stamp(x, y, r, dst = lineNear) {
     const x0 = Math.max(0, (x - r) | 0), x1 = Math.min(W - 1, (x + r) | 0), y0 = Math.max(0, (y - r) | 0), y1 = Math.min(H - 1, (y + r) | 0);
     for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) dst[yy * W + xx] = 1;
@@ -101,6 +103,13 @@ window.Trail = (() => {
       const X = -(XD + 0.9) + 2 * (XD + 0.9) * i / n, q = X / (XD + 0.9), hX = 0.914 + 0.156 * q * q;
       const p = Court.toScreen(X, 0, cam);
       for (const dh of [0, -0.04]) stamp(p.x / SC, (p.y - (hX + dh) * u / cam.Yc) / SC, 5, netNear);   // netNear だけ（白分岐の lineNear に足すと、ネットを越える白いドロップの筋（ハード 0908b p0 85.63 自分のドロップ）が痩せて run が消えた）
+    }
+    if (isStripe(cam)) {
+      // 中央の線はエンドラインまで描かれている。奥の壁ぎわの帯は Z 17.3〜18.4（2026-12-28 の録画の静止画 17 枚で測った）
+      stripeNear.fill(0);
+      for (let k = 0; k <= 400; k++) { const p = Court.toScreen(0, -ZB + 2 * ZB * k / 400, cam); stamp(p.x / SC, p.y / SC, 4 + 6 * p.y / SC / H, stripeNear); }
+      const ya = Math.max(0, Math.floor(Court.toScreen(0, 18.6, cam).y / SC)), yb = Math.min(H - 1, Math.ceil(Court.toScreen(0, 17.0, cam).y / SC));
+      for (let y = ya; y <= yb; y++) stripeNear.fill(1, y * W, y * W + W);
     }
     return lineNear;
   }
@@ -385,14 +394,19 @@ window.Trail = (() => {
   //   印の付いた trail 打点を slide にするのは fuse・shotcolor の後（slide.js の applyPale）。s: sMax の上限（PS_S・既定 0.5）・n: nMax の上限（PS_N・既定 3000）
   let _ps = null;
   function setPaleSlide(o) { _ps = o ? { s: 0.5, n: 3000, ...o } : null; }
+  let SV = 0.85, SK = 0.6;   // しま模様の線のコート（effectMask の stripe）: 線の塗りとみなす明るさの上限・色の分岐の明るさの下限
+  function setStripe(o) { SV = (o && o.v) ?? 0.85; SK = (o && o.k) ?? 0.6; }
   function effectMask(img, ref, rows, lines, cam = null) {
     const gm = _gm && cam ? (gmapExpect(cam), gmapAlign(img), true) : false;
     const d = img.data, mask = new Uint8Array(W * H), wm = _wm, hud = _hud;
     let yTop = H; for (let y = 0; y < H; y++) if (rows[y * 2] <= rows[y * 2 + 1]) { yTop = y; break; }
     wm.fill(0, Math.max(0, yTop) * W);
-    const S90 = ref.S90, V90 = ref.V90, L90 = ref.L90, Hmed = ref.Hmed, whiteCap = ref.whiteCap, useHue = ref.useHue;
+    const S90 = ref.S90, V90 = ref.V90, L90 = ref.L90, Hmed = ref.Hmed, whiteCap = ref.whiteCap, useHue = ref.useHue && !isStripe(cam);
     const sK = S90 + 0.08, vK = V90 - 0.05, lB = L90 + 25;
     const netCut = Math.min(0.25, netS + 0.06);
+    // 線が黄色と黒のしま模様のコート（ラケットファクトリー・2026-12-28）: 線の位置の黄〜橙で、線の塗りの明るさ（V の 95% 点 0.78・99% 点 0.82〜0.99）までの画素は色の分岐でも取らない。
+    //   コート面がほぼ無彩色で Hmed がコマごとにばらばら（13・259・344）なので色相の分岐は使わず、暗い床や壁の色を拾わないように明るさの下限を上げる
+    const stripe = isStripe(cam);
     for (let y = 0; y < H; y++) {
       const x0 = rows[y * 2], x1 = rows[y * 2 + 1];
       let j = y * W + x0, i = j * 4;
@@ -434,6 +448,13 @@ window.Trail = (() => {
           if (!hit && NH && ref.Hd98 != null && ref.Hmed >= 300 && ref.Hmed < 345 && v > 0.75 && s > ref.S50b + NH_S && hd > Math.max(NH_MIN, ref.Hd98 + NH_PAD)) hit = true;
           if (hit && s < netCut && netNear[j]) hit = false;
         } else if (!hit && !useHue && l > lB && s > 0.30) hit = true;
+        if (stripe && hit) {
+          if (v < SK) hit = false;
+          else if (v < SV && (lines[j] || netNear[j] || stripeNear[j])) {
+            let h = mx === r ? ((g - b) / dd) % 6 : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4; h *= 60; if (h < 0) h += 360;
+            if (h >= 20 && h <= 66) hit = false;
+          }
+        }
         if (gm && (hit || (s < 0.22 && l > lB)) && gmapNear(j, x, y, r, g, b)) continue;   // 地面の色の地図に近い＝動かない地面（GMAP=1 のときだけ）
         if (hit) mask[j] = 1;
         else if (s < 0.22 && l > lB && l < whiteCap && !(lines && lines[j])) wm[j] = 1;
@@ -1099,5 +1120,5 @@ window.Trail = (() => {
     return out;
   }
 
-  return { W, H, SC, hsv, hueDist, courtRef, effectMask, detect, runs, shots, classify, HUD_EXCL, netTapeBlob, setOuterDrop, setNearHue, setPaleSlide, outerStats, outerFilter, gmapBegin, gmapAdd, gmapFinish, gmapStats, _gmapExp: () => ({ ok: _gmOk, exp: _gmExp, dx: _gmDx, dy: _gmDy, GP, EW, GB }), _region: region, _closing: closing, _components: components, _buildLineNear: buildLineNear };
+  return { W, H, SC, hsv, hueDist, courtRef, effectMask, detect, runs, shots, classify, HUD_EXCL, netTapeBlob, setOuterDrop, setNearHue, setStripe, setPaleSlide, outerStats, outerFilter, gmapBegin, gmapAdd, gmapFinish, gmapStats, _gmapExp: () => ({ ok: _gmOk, exp: _gmExp, dx: _gmDx, dy: _gmDy, GP, EW, GB }), _region: region, _closing: closing, _components: components, _buildLineNear: buildLineNear };
 })();

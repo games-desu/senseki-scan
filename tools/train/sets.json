@@ -9,7 +9,9 @@
   "dblT": {"video": "tmp/hltest-dbl.mp4", "lag": 0},
   "dblC": {"video": "2026-11-13 00-31-49.mp4", "lag": 0},
   "dblA": {"video": "2026-09-06 14-52-01.mp4", "lag": 1017},
-  "dblB": {"video": "2026-09-08 22-45-12.mp4", "lag": 0}
+  "dblB": {"video": "2026-09-08 22-45-12.mp4", "lag": 0},
+  "1228s": {"video": "2026-12-27 23-55-46.mp4", "lag": 0},
+  "dbl1228": {"video": "2026-12-27 23-55-46.mp4", "lag": 0, "w": [1, 1]}
  },
  "sets": [
   {"rec": "0830", "gt": "gt-edit-app-0830", "dir": "a0830", "kind": "sgl"},
@@ -31,6 +33,10 @@
   {"rec": "dblT", "gt": "dbl/gt-dblT", "dir": "dblT", "kind": "dbl"},
   {"rec": "dblC", "gt": "dbl/gt-dblC", "dir": "dblC", "kind": "dbl"},
   {"rec": "dblA", "gt": "dbl/gt-dblA", "dir": "dblA", "kind": "dbl"},
-  {"rec": "dblB", "gt": "dbl/gt-dblB", "dir": "dblB", "kind": "dbl"}
+  {"rec": "dblB", "gt": "dbl/gt-dblB", "dir": "dblB", "kind": "dbl"},
+  {"rec": "1228s", "gt": "gt-t1228s", "dir": "t1228s", "kind": "sgl"},
+  {"rec": "1228s", "gt": "gt-e1228s", "dir": "e1228s", "kind": "eval"},
+  {"rec": "dbl1228", "gt": "dbl/gt-t1228d", "dir": "t1228d", "kind": "dbl"},
+  {"rec": "dbl1228", "gt": "dbl/gt-e1228d", "dir": "e1228d", "kind": "eval"}
  ]
 }

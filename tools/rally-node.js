@@ -182,6 +182,12 @@ async function analyze(opts) {
           }
         }
       }
+      // 線が黄色と黒のしま模様のコート（ラケットファクトリー・2026-12-28。STRIPECAM=0 で切）: 白い線の推定が通らず、コート面が暗く、黄色い線が見えるコマだけ
+      if (!pass && process.env.STRIPECAM !== '0') {
+        const r = CamRefine.stripe(fr.img.data, camRef && fr.i - camAt_i <= 60 ? camRef : null, true);
+        if (r && r.cam && r.s >= 0.6 && r.tape >= 0.4) { ce = { ok: true, c0: r.cam.c0, c1: r.cam.c1, Xc: r.cam.Xc, Yc: Court.K / r.cam.c1, rs: +r.s.toFixed(3), rsrc: 'stripe-' + r.src }; pass = true; }
+        if (r) camLog.push({ t: fr.t, src: 'stripe-' + r.src, s: +r.s.toFixed(3), tape: +r.tape.toFixed(2), ok: pass });
+      }
       if (pass) {
         const e = ce; camRef = { c0: e.c0, c1: e.c1, Xc: e.Xc };
         cam = e; camAt_i = fr.i; camProv = null;

@@ -10,7 +10,11 @@ from multiprocessing import Pool
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.join(HERE,'..','..'); J=json.load(open(os.path.join(HERE,'sets.json'),encoding='utf8')); RECS=list(J['rec'])
 CL=['topspin','slice','flat','lob','drop','slide','dive','fever','feverback']; SR,HOP,N,NB=32000,320,1024,48
 ctr=lambda t:int(np.floor((t*SR-N/2)/HOP+.5)); tof=lambda k:(k*HOP+N/2)/SR; isd=lambda v:v.startswith('dbl')
-KIND={s['dir']:s['kind'] for s in J['sets']}; W=sys.argv[2] if len(sys.argv)>2 else None
+opt=lambda k,d:sys.argv[sys.argv.index(k)+1] if k in sys.argv else d
+KIND={s['dir']:s['kind'] for s in J['sets']}; W=sys.argv[2] if len(sys.argv)>2 else None; JOBS=int(opt('-j',12)); ONLY=opt('--rec','').split(',') if '--rec' in sys.argv else RECS
+TRAIN=[r for r in RECS if r not in opt('--skip','').split(',')]; WT=json.loads(opt('--w','{}'))                 # --skip: 学習に使わない録画／--w: 録画の重み {"rec":[打点・側,球種]}
+vid=lambda r:J['rec'][r]['video'] if r else None; others=lambda rec:[r for r in TRAIN if vid(r)!=vid(rec)]       # 同じ録画を分けた組（1228s と dbl1228）は、まとめて抜く
+def wt(r,i): return float((WT.get(r) or J['rec'][r].get('w') or ([3,2] if isd(r) else [1,1]))[i])
 def points(rec):
     o=[]
     for s in J['sets']:
@@ -40,13 +44,13 @@ class Net:
     def pack(s): d,h=s.P[0].shape; return dict(d=d,h=h,k=s.K,**{n:b64(a,np.float32) for n,a in zip(('W1','b1','W2','b2'),s.P)})
 b64=lambda a,t:base64.b64encode(np.ascontiguousarray(a,dtype=t).tobytes()).decode()
 def fit_hit(recs,al,seeds=2):
-    X=[];y=[];w=[]
+    y=[];w=[]; PT={r:points(r) for r in recs}; X=np.empty((sum(ctr(p['t1'])-max(0,ctr(p['t0'])) for r in recs for p in PT[r]),24*24),np.float32); n=0   # 先に場所を取る（つなぎ直すとメモリが倍いる）
     for r in recs:
         F=mel(r)
-        for p in points(r):
+        for p in PT[r]:
             ks=np.arange(max(0,ctr(p['t0'])),ctr(p['t1'])); h=np.array(al.get(p['key']) or [x['t'] for x in p['hits']]); d=np.abs(tof(ks)[:,None]-h[None]).min(1); lo=.035 if al else .05
-            X.append(patches(F,ks,-16,32)); y.append((d<lo)*1.); w.append(np.where(d<lo,4.,np.where(d<.12,0.,1.)))
-    X=np.vstack(X); y=np.hstack(y).astype(np.float32); w=np.hstack(w).astype(np.float32); return [Net(X.shape[1],64,1,s).fit(X,y,w,8,512,1.5e-3,.3,1e-3) for s in range(seeds)]
+            X[n:n+len(ks)]=patches(F,ks,-16,32); n+=len(ks); y.append((d<lo)*1.); w.append(np.where(d<lo,4.,np.where(d<.12,0.,1.)))
+    y=np.hstack(y).astype(np.float32); w=np.hstack(w).astype(np.float32); return [Net(X.shape[1],64,1,s).fit(X,y,w,8,512,1.5e-3,.3,1e-3) for s in range(seeds)]
 def score_hit(ms,rec):
     F=mel(rec); o={}
     for p in points(rec): ks=np.arange(max(0,ctr(p['t0']-1)),ctr(p['t1']+1)); o[p['key']]=(ks,np.mean([m.fwd(patches(F,ks,-16,32))[:,0] for m in ms],0))
@@ -67,7 +71,7 @@ def align(Z,rec):                                                          # 正
             lo=max(-.15,(H[i-1]-h)/2 if i else -9); hi=min(.2 if isd(rec) else .15,(H[i+1]-h)/2 if i+1<len(H) else 9); m=(t>=h+lo)&(t<=h+hi); j=np.argmax(z[m]-((t[m]-h)/.12)**2*.5) if m.any() else 0
             o[p['key']].append(round(float(t[m][j]),3) if m.any() and z[m][j]>-1 else h)
     return o
-def src(rec,dbl): return [r for r in RECS if r!=rec and (dbl or not isd(r))]
+def src(rec,dbl): return [r for r in others(rec) if dbl or not isd(r)]
 def a1(a): rec,dbl=a; Z=score_hit(fit_hit(src(rec,dbl),{},1),rec); return align(Z,rec)
 soft=lambda z:(lambda e:e/e.sum(1,keepdims=True))(np.exp(z-z.max(1,keepdims=True)))
 def a2(a):
@@ -86,10 +90,13 @@ def a2(a):
     return rec,r
 def audio(dbl):
     os.makedirs(f'{W}/fold',exist_ok=True)
-    with Pool(9) as po:
-        al={}; [al.update(o) for o in po.imap_unordered(a1,[(r,False) for r in RECS],chunksize=1)]; json.dump(al,open(f'{W}/align.json','w'))
-        R=dict(po.imap_unordered(a2,[(r,dbl,al) for r in RECS],chunksize=1))
-    for n,g in (('単',[r for r in RECS if not isd(r)]),('複',[r for r in RECS if isd(r)])):
+    with Pool(min(JOBS,9)) as po:
+        f=f'{W}/align.json'; al={}
+        if '--align' in sys.argv: al=json.load(open(opt('--align',f)))                                                # 前に合わせた時刻を使い回す
+        else: [al.update(o) for o in po.imap_unordered(a1,[(r,False) for r in RECS],chunksize=1)]
+        json.dump(al,open(f,'w')); R=dict(po.imap_unordered(a2,[(r,dbl,al) for r in ONLY],chunksize=1))
+    for n,g in (('単',[r for r in ONLY if not isd(r)]),('複',[r for r in ONLY if isd(r)])):
+        if not g: continue
         for v in g+[n+'計']: r=R[v] if v in R else sum(R[u] for u in g); print(f'{v:7s} 打点 {r[0]}/{r[1]} = {r[0]/r[1]:.3f} 余分 {r[2]:4d} | 音だけの球種 {r[3]/r[4]:.3f}')
 # ───── 決定木の束（勾配ブースティング）─────
 class GB:
@@ -131,7 +138,7 @@ def packgb(ms):                                                            # 種
         for t in m.T: z.append(len(t)); f+=[a[0] for a in t]; v+=[a[1]*(c if a[0]<0 else 1) for a in t]; l+=[a[2] for a in t]
     return dict(K=K,b=[float(x) for x in sum(m.b for m in ms)*c],nt=len(z),sizes=b64(z,np.int16),f=b64(f,np.int16),v=b64(v,np.float32),l=b64(l,np.int16))
 EMPTY=lambda K:dict(K=K,b=[0.]*K,nt=0,sizes='',f='',v='',l='')
-DP=dict(a=dict(ss=.7,bias=2.,same=8.,skip=1.2),v=dict(ss=.7,bias=2.,same=8.,skip=1.2))
+DP=dict(a=dict(ss=.7,bias=1.5,same=8.,skip=1.2),v=dict(ss=.7,bias=2.,same=8.,skip=1.2))   # bias = 打を採る基準の甘さ（小さいほど余分が減り、見逃しが増える）
 def load(name,rec): j=json.load(open(f'{W}/{name}_{rec}.json',encoding='utf8')); return np.fromfile(f'{W}/{name}_{rec}.f32',np.float32).reshape(-1,j['d']),j['points']
 def label(T,hits,tol):                                                     # 候補ごとの正解: 0 = 打でない・1 = 自分・2 = 相手・-1 = 使わない（正解のすぐ隣）
     T=np.array(T); y=np.zeros(len(T),int)
@@ -139,13 +146,13 @@ def label(T,hits,tol):                                                     # 候
         d=np.abs(T-t); m=np.where(d<=tol)[0]
         if len(m): j=m[d[m].argmin()]; y[m[(y[m]==0)&(d[m]<.12)]]=-1; y[j]=1+(s=='opp')
     return y
-def hitdata(kind):
+def hitdata(kind,recs=RECS):
     al=json.load(open(f'{W}/align.json')); D={}
     for r in RECS:
         X,P=load('hit_'+kind,r); L=[label(p['T'],[(t,h['side']) for h,t in zip(p['hits'],al[p['key']] if kind=='a' else [h['t'] for h in p['hits']])],.17 if kind=='a' else .3) if p['kind']!='eval' else np.full(len(p['T']),-1) for p in P]; D[r]=(X,np.hstack(L))
     return D
 def g1(a):
-    kind,rec,what,seed=a; D=hitdata(kind); R=[r for r in RECS if r!=rec]; X=np.vstack([D[r][0] for r in R]); y=np.hstack([D[r][1] for r in R]); w=np.hstack([np.full(len(D[r][1]),3. if isd(r) else 1.) for r in R])
+    kind,rec,what,seed=a; D=hitdata(kind); R=others(rec); X=np.vstack([D[r][0] for r in R]); y=np.hstack([D[r][1] for r in R]); w=np.hstack([np.full(len(D[r][1]),wt(r,0)) for r in R])
     m=y>=0 if what=='hit' else y>0; return rec,what,GB(160,4,.08,15,.4,seed=seed).fit(X[m],(y[m]>0)*1 if what=='hit' else (y[m]==2)*1,w[m])
 def clsdata(kind,seq=False):                                                # seq=True: 自分で選んだ並び（時刻のずれ・抜けを含む）での手がかりも足す
     D={}
@@ -167,10 +174,10 @@ SEQ='--seq' in sys.argv
 def g2(a):
     kind,rec,seed=a; D=clsdata(kind)
     if SEQ: E=clsdata(kind,True); D={r:tuple(np.concatenate(z) for z in zip(D[r],E[r])) for r in D}
-    R=[r for r in RECS if r!=rec]; X=np.vstack([D[r][0] for r in R]); y=np.hstack([D[r][1] for r in R]); c=np.bincount(y,minlength=9)
-    w=(len(y)/9/np.maximum(c,1))**.3; w=w[y]*(.5 if SEQ else 1.)*np.hstack([np.full(len(D[r][1]),2. if isd(r) else 1.) for r in R]); return rec,GB(90,3,.08,8,.3,K=9,seed=seed).fit(X,y,w)
-def fold(kind,what,recs=RECS):
-    with Pool(12) as po: R=po.map(g1,[(kind,r,k,s) for r in recs for k in ('hit','side') for s in (0,1)],chunksize=1) if what=='hit' else po.map(g2,[(kind,r,s) for r in recs for s in (0,1)],chunksize=1)
+    R=others(rec); X=np.vstack([D[r][0] for r in R]); y=np.hstack([D[r][1] for r in R]); c=np.bincount(y,minlength=9)
+    w=(len(y)/9/np.maximum(c,1))**.3; w=w[y]*(.5 if SEQ else 1.)*np.hstack([np.full(len(D[r][1]),wt(r,1)) for r in R]); return rec,GB(90,3,.08,8,.3,K=9,seed=seed).fit(X,y,w)
+def fold(kind,what,recs=ONLY):
+    with Pool(JOBS) as po: R=po.map(g1,[(kind,r,k,s) for r in recs for k in ('hit','side') for s in (0,1)],chunksize=1) if what=='hit' else po.map(g2,[(kind,r,s) for r in recs for s in (0,1)],chunksize=1)
     return R
 def put(rec,kind,**kw):
     f=f'{W}/fold/{rec}.json'; j=json.load(open(f)) if os.path.exists(f) else {}; a=f'{W}/fold/audio_{rec}.json'
@@ -179,11 +186,11 @@ def put(rec,kind,**kw):
 def fpack(a): what,dbl,al=a; return [m.pack() for m in (fit_hit if what=='hit' else fit_cls)(src(None,dbl),al)]
 def final(dbl,out):                                                        # 全部の録画で学習。木の手がかりは「録画を抜いた音」で作ったもの（<work>/hit_a_*・cls_*_a_*）のまま使う
     al=json.load(open(f'{W}/align.json'))
-    with Pool(12) as po:
+    with Pool(JOBS) as po:
         A={k:po.apply_async(fpack,((k,dbl,al),)) for k in ('hit','cls')}; G={(v,k,s):po.apply_async(g1,((v,None,k,s),)) for v in 'av' for k in ('hit','side') for s in (0,1)}; C={(v,s):po.apply_async(g2,((v,None,s),)) for v in 'av' for s in (0,1)}
         j=dict(classes=CL,audio={k:A[k].get() for k in A})
         for v in 'av': j[v]=dict(**{k:packgb([G[v,k,s].get()[2] for s in (0,1)]) for k in ('hit','side')},cls=packgb([C[v,s].get()[1] for s in (0,1)]),dp=DP[v])
-    j['meta']=dict(date=time.strftime('%Y-%m-%d'),recs=RECS,hits={r:sum(len(p['hits']) for p in points(r)) for r in RECS},dbl=dbl,seq=SEQ); json.dump(j,open(out,'w',newline='\n'),separators=(',',':')); print(out,os.path.getsize(out)//1024,'KB',j['meta'])
+    j['meta']=dict(date=time.strftime('%Y-%m-%d'),recs=TRAIN,hits={r:sum(len(p['hits']) for p in points(r)) for r in TRAIN},dbl=dbl,seq=SEQ); json.dump(j,open(out,'w',newline='\n'),separators=(',',':')); print(out,os.path.getsize(out)//1024,'KB',j['meta'])
 if __name__=='__main__':
     t0=time.time(); c=sys.argv[1]; get=lambda k,d:sys.argv[sys.argv.index(k)+1] if k in sys.argv else d
     if c=='audio': audio(get('--dbl','1')=='1')
@@ -194,11 +201,11 @@ if __name__=='__main__':
             D=hitdata(k)
             for g in ('hit','side'):
                 a={}
-                for r in RECS:
+                for r in ONLY:
                     m=[x[2] for x in R if x[0]==r and x[1]==g]; put(r,k,**{g:packgb(m)}); z=sum(x.raw(D[r][0])[:,0] for x in m); y=D[r][1]; q=y>=0 if g=='hit' else y>0; a[r]=np.mean((z[q]>0)==((y[q]>0) if g=='hit' else (y[q]==2)))
                 print(g,{r:round(float(v),3) for r,v in a.items()})
         else:
             D=clsdata(k); A=np.zeros((2,2))
-            for r in RECS: m=[x[1] for x in R if x[0]==r]; put(r,k,cls=packgb(m)); ok=(sum(x.raw(D[r][0]) for x in m).argmax(1)==D[r][1]); A[int(isd(r))]+=[ok.sum(),len(ok)]; print(r,round(ok.mean(),3),end=' ')
-            print('| 単 %.3f 複 %.3f'%tuple(A[:,0]/A[:,1]))
+            for r in ONLY: m=[x[1] for x in R if x[0]==r]; put(r,k,cls=packgb(m)); ok=(sum(x.raw(D[r][0]) for x in m).argmax(1)==D[r][1]); A[int(isd(r))]+=[ok.sum(),len(ok)]; print(r,round(ok.mean(),3),end=' ')
+            print('| 単 %.3f 複 %.3f'%tuple(A[:,0]/np.maximum(A[:,1],1)))
     print(c,round(time.time()-t0),'秒')
