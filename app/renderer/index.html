@@ -1062,8 +1062,8 @@ function ocrName(band) {
 }
 
 // 名前バナーの字体では英大文字の I と小文字の l が同じ形で、文字照合ではどちらにも転ぶ。
-// 語の先頭（前が英字でなく、後ろが英字）は I、隣が英大文字なら I、隣が英小文字なら l に寄せる
-// （例 AIRuka。本人の判断「AとRが大文字だからアイの大文字」2026-12-06）。両隣が無い・大小が混在のときは読んだままにする
+// 隣が英大文字なら I、隣が英小文字なら l に寄せる（例 AIRuka。本人の判断「AとRが大文字だからアイの大文字」2026-12-06）。
+// 語の先頭で後ろが英小文字のとき（Ian と lucifer は見分けられない）、両隣が無い・大小が混在のときは読んだままにする
 function fixIl(text) {
   const src = [...text], cs = [...src];
   const up = c => /^[A-Z]$/.test(c || ''), low = c => /^[a-z]$/.test(c || '');
@@ -1074,7 +1074,7 @@ function fixIl(text) {
     let j = i - 1; while (j >= 0 && isIl(src[j])) j--;
     let k = i + 1; while (k < src.length && isIl(src[k])) k++;
     const a = src[j], b = src[k], wordStart = j === i - 1 && !up(a) && !low(a);
-    if (wordStart && (up(b) || low(b))) { cs[i] = 'I'; continue; }
+    if (wordStart && low(b)) continue;
     const U = up(a) || up(b), L = low(a) || low(b);
     if (U && !L) cs[i] = 'I';
     else if (L && !U) cs[i] = 'l';
