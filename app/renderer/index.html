@@ -1058,7 +1058,28 @@ function ocrName(band) {
   if (!SETTINGS.autoName || !band || !CHARS.glyphs.length) return null;
   const r = V.readName(band, CHARS.glyphs, 0.90);
   if (!r || !r.text || [...r.text].length > 10) return null;
-  return { name: r.text, s: r.conf, ocr: true };
+  return { name: fixIl(r.text), s: r.conf, ocr: true };
+}
+
+// 名前バナーの字体では英大文字の I と小文字の l が同じ形で、文字照合ではどちらにも転ぶ。
+// 語の先頭（前が英字でなく、後ろが英字）は I、隣が英大文字なら I、隣が英小文字なら l に寄せる
+// （例 AIRuka。本人の判断「AとRが大文字だからアイの大文字」2026-12-06）。両隣が無い・大小が混在のときは読んだままにする
+function fixIl(text) {
+  const src = [...text], cs = [...src];
+  const up = c => /^[A-Z]$/.test(c || ''), low = c => /^[a-z]$/.test(c || '');
+  const isIl = c => c === 'I' || c === 'l';
+  for (let i = 0; i < src.length; i++) {
+    if (!isIl(src[i])) continue;
+    // 隣も I/l のとき（ll・Il）はその字では決めず、さらに外側を見る
+    let j = i - 1; while (j >= 0 && isIl(src[j])) j--;
+    let k = i + 1; while (k < src.length && isIl(src[k])) k++;
+    const a = src[j], b = src[k], wordStart = j === i - 1 && !up(a) && !low(a);
+    if (wordStart && (up(b) || low(b))) { cs[i] = 'I'; continue; }
+    const U = up(a) || up(b), L = low(a) || low(b);
+    if (U && !L) cs[i] = 'I';
+    else if (L && !U) cs[i] = 'l';
+  }
+  return cs.join('');
 }
 
 function nameFromSig(sig) {
@@ -1534,6 +1555,7 @@ async function analyze() {
         // win/スコア反転の無警告誤り・2026-08-28）→ ミラー戦扱いにしてレート増減で確定（不能ならフラグ）
         else mirror = true;
         m._w = { s1, s2, winnerRow, mirror };
+        m._panel = { i1: [i1.name, +i1.score.toFixed(3)], i2: [i2.name, +i2.score.toFixed(3)], mirror, myRow }; // 診断用（自分の行の決まり方）
         if (!mirror) {
           const mine = myRow === 1 ? s1 : s2, opp = myRow === 1 ? s2 : s1;
           m.myScore = mine.value; m.oppScore = opp.value;
@@ -1567,8 +1589,11 @@ async function analyze() {
           if (oppS.value == null || oppS.autoFixed || oppS.suspect) m.flags.oppScore = true;
           if (mineS.autoFixed) (m.auto ??= {}).myScore = true;
           if (oppS.autoFixed) (m.auto ??= {}).oppScore = true;
-          // ダブルスはレート増減が確かなら信頼。シングルスのミラー戦は必ず目視確認
-          if (!m.isDoubles || m.flags.ratingBefore || m.flags.ratingAfter) m.flags.result = true;
+          // ダブルスはレート増減が確かなら信頼。シングルスの本物のミラー戦（同キャラ対戦）は必ず目視確認。
+          // 別キャラなのにパネルのアイコンが自キャラに当たらずここへ来た試合は、勝敗はレート増減で確かなので要確認にしない
+          // （12/06 の配信録画で 14 試合中 5 試合がこれで「勝敗」要確認になり、すべて正しかった・2026-12-07）
+          const sameChar = String(m.myChar || '').split(':')[0] === String(m.oppChar || '').split(':')[0];
+          if ((!m.isDoubles && sameChar) || m.flags.ratingBefore || m.flags.ratingAfter) m.flags.result = true;
         } else {
           m.myScore = null; m.oppScore = null; m.result = '';
           m.flags.myScore = m.flags.oppScore = m.flags.result = true;
