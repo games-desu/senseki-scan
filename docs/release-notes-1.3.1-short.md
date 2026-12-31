@@ -1,0 +1,8 @@
+- レートの先頭の「3」を「1」と読み違えることがあったのを直しました（例: 3398 が 1398 になる）
+- 録画していない試合が間にあるとき、画面で読めたレートが前の試合の値に置き換わることがあったのを直しました。食い違うときは画面の値を残し、要確認の印を付けます
+- 相手の名前の I（大文字のアイ）と l（小文字のエル）を、前後の文字に合わせて読むようにしました
+- シングルスで、合っている勝敗に要確認の印が付くことがあったのを減らしました
+- Fixed ratings sometimes being read with a leading 1 instead of 3 (for example, 3398 read as 1398)
+- Fixed on-screen ratings sometimes being replaced by the previous match's value when a match in between was not recorded. The on-screen value is now kept and marked for review
+- I (capital i) and l (lowercase L) in opponent names are now read to match the letters next to them
+- In singles, correct results are less often marked for review
