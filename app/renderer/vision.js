@@ -1068,7 +1068,15 @@ window.Vision = (() => {
   // 表示中を0.4s刻みで全走査し「最初の安定ラン(同値2回以上)=変動前」「最後の安定ラン=変動後」を採る。
   // レートは4桁なので value>=1000 で桁欠け読みを排除
   // パネル表示中を走査して「最初/最後の安定ラン」を拾う。maskモードと受理confは呼び出し側指定
-  async function ratingRuns(main, t0, t1, templates, modes, minConf) {
+  //
+  // cross = 読み比べる2つのマスク。2つがそろって別の値を読んだら、modes の読みよりそちらを採る。
+  // 表示直後の約1.5秒は数字の白がわずかに色づき（max-min が13〜23）、fillink の「差15未満」から
+  // 先頭の「3」の左側だけが外れて「1」に見える。3,398 を 1398@0.83 と安定読みし、受理confでも
+  // 要確認の0.8でも止まらなかった（2026-12-31）。15 を広げると順位やスコアの読みにも響くので、ここだけで直す。
+  // 「2つが同じ値」「どちらも0.75以上」は両方要る。本物の 1,905 を fillink2 は 3905@0.30〜0.39 と読むので、
+  // ゆるめると1000番台を3000番台に変えてしまう。
+  // そのランの全コマが読み比べで決まった値のときだけ weak=true（要確認）にする
+  async function ratingRuns(main, t0, t1, templates, modes, minConf, cross) {
     const seq = [];
     for await (const [t, video] of framesAt(main, stepTimes(t0 + 0.2, 0.4, t => t <= t1 + 4.0), 'small')) {
       if (classify(frameToData(video, 192, 108)) !== 'rating') {
@@ -1082,13 +1090,20 @@ window.Vision = (() => {
         if (p.value == null || p.value < 1000 || p.value > 9999) continue; // レートは必ず4桁
         if (!best || p.conf > best.conf) best = p;
       }
-      if (best && best.conf >= minConf) seq.push({ value: best.value, conf: best.conf });
+      if (cross) {
+        const [a, b] = cross.map(mode => parseNumber(readGlyphs(img, mode, templates, NUM_SEG)));
+        if (a.value != null && a.value === b.value && a.value >= 1000 && a.value <= 9999 &&
+            Math.min(a.conf, b.conf) >= 0.75 && (!best || best.value !== a.value)) {
+          best = { value: a.value, conf: Math.max(a.conf, b.conf), weak: true };
+        }
+      }
+      if (best && best.conf >= minConf) seq.push({ value: best.value, conf: best.conf, weak: !!best.weak });
     }
     const runs = [];
     for (const r of seq) {
       const last = runs[runs.length - 1];
-      if (last && last.value === r.value) { last.n++; last.conf = Math.max(last.conf, r.conf); }
-      else runs.push({ value: r.value, n: 1, conf: r.conf });
+      if (last && last.value === r.value) { last.n++; last.conf = Math.max(last.conf, r.conf); last.weak = last.weak && r.weak; }
+      else runs.push({ value: r.value, n: 1, conf: r.conf, weak: r.weak });
     }
     const stable = runs.filter(r => r.n >= 2);
     const none = { value: null, conf: 0, stable: false };
@@ -1100,16 +1115,16 @@ window.Vision = (() => {
       // そのときは変動前の値が変動後として入る（2026-09-09 ぴんやさん報告 m4: 画面は3174→3163 なのに
       // 3174→3174 で出た）。どちらかは1枚では決められないので lone を立てて呼び出し側に判断させる
       // （前試合の確定レートと同値なら「変動前で止まっている」＝レートは試合ごとに必ず動く）
-      return { before: none, after: { value: last.value, conf: last.conf, stable: true, lone: true } };
+      return { before: none, after: { value: last.value, conf: last.conf, stable: true, lone: true, weak: last.weak } };
     }
-    return { before: { value: first.value, conf: first.conf, stable: true },
-             after: { value: last.value, conf: last.conf, stable: true } };
+    return { before: { value: first.value, conf: first.conf, stable: true, weak: first.weak },
+             after: { value: last.value, conf: last.conf, stable: true, weak: last.weak } };
   }
 
   async function readRatingPair(video, t0, t1, templates) {
     // 通常読み: fillink + 受理conf 0.75。0.75は「劣化フレームの誤読（3,389→3189@0.71が
     // 安定ラン化しレート連鎖を汚染した実例・2026-08-28）」を遮断するための値なので下げない
-    const strict = await ratingRuns(video, t0, t1, templates, ['fillink'], 0.75);
+    const strict = await ratingRuns(video, t0, t1, templates, ['fillink'], 0.75, ['fillink2', 'lightink']);
     if (strict.before.value != null && strict.after.value != null) return strict;
     // 読めなかった側だけ、緩和マスクでもう一度走査する。ビットレートの低い録画では
     // 塗りに色がにじんで数字が丸ごと欠ける（「3,271」→「321」＝3桁で棄却）／確信度が
