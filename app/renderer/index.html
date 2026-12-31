@@ -708,6 +708,10 @@ let TPL = null;           // templates.json（Float32Array復元済み）
 let fileInfo = null;      // {name, lastModified}
 let matches = [];         // 解析結果
 let RATE_CHAIN = {};      // modeごとの直近確定レート（変動前の連鎖補完用）
+// 画面から読めた「変動前」（_ratingRead）が、レート連鎖（＝試合が連続しているという推測）より優先できるほど確かか。
+// 1試合ごとの補完と後段の連鎖検証が同じ基準で判断するよう、ここだけに置く（片方だけに入れると、
+// もう片方が黙って上書きする・2026-12-31）
+const rateReadSolid = rr => !!rr && rr.before != null && !!rr.beforeStable && (rr.beforeConf ?? 0) >= 0.75;
 const SCENE_CACHE = new Map(); // ファイルキー → シーン走査結果（ハイライト生成で再利用）
 const sceneKey = f => f.name + '|' + f.size + '|' + f.lastModified; // hl-ui.js と共通のキー
 window.A = { phase: 'idle', log: [] };
@@ -1743,7 +1747,7 @@ async function analyze() {
     m._ratingRead = { before: before.value, after: after.value, lone: !!after.lone,
                       beforeConf: before.conf ?? 0, beforeStable: !!before.stable };
     // レート連鎖補完: 変動前 = 同一modeの直前試合の変動後（画面はカウント演出で変動前の静止表示が
-    // ほぼ無いことがあり、連鎖の方が確実）。矛盾したら連鎖を優先して要確認に
+    // ほぼ無いことがあり、連鎖の方が確実）。矛盾したら、画面がはっきり読めていれば画面を、そうでなければ連鎖を採る
     const chainKey = m.mode;
     const prevChain = RATE_CHAIN[chainKey];
     // 安定ランが1つしか取れず、その値が前試合の確定レートと同じ = 「カウント前の静止」だけを読んでいる。
@@ -1762,7 +1766,17 @@ async function analyze() {
         m.ratingBefore = prevChain.value; (m.auto ??= {}).ratingBefore = true;
         m.flags.ratingBefore = false; // 直前試合の確定値からの補完は信頼できる
       } else if (m.ratingBefore !== prevChain.value) {
-        m.ratingBefore = prevChain.value; (m.auto ??= {}).ratingBefore = true;
+        // 画面がはっきり読めているなら画面の値を残す。ここで連鎖の値に置き換えると、後段の連鎖検証が
+        // 「一致」とみなして要確認の印まで消し、違う値が無警告で出る（2026-12-31: 間の試合を抜いた動画で、
+        // 画面3394(conf0.90)が前試合のafter 3384 に黙って変わった）
+        if (rateReadSolid(m._ratingRead)) {
+          // 同じ動画の中の食い違いは後段がログに出す。前の動画からの連鎖は後段の対象外なのでここで出す
+          if (!videoMatches.some(p => p.mode === m.mode)) {
+            log(t('m{0}: 画面のレート前({1})と前試合のafter({2})が違います。画面の値を残しました（連続した試合でないか、どちらかの読み違いです）', m.n, m.ratingBefore, prevChain.value));
+          }
+        } else {
+          m.ratingBefore = prevChain.value; (m.auto ??= {}).ratingBefore = true;
+        }
         m.flags.ratingBefore = true; // 画面読みと連鎖の矛盾は要確認
       } else {
         m.flags.ratingBefore = false; // 画面読みと連鎖が一致 → 確定
@@ -2033,7 +2047,7 @@ async function analyze() {
     // 切り出した動画で、画面3207(conf0.78)を前試合のafter 3163 で上書きしていた）。
     // 直接の証拠である画面読みを消さず、食い違いは要確認として見せる。
     const rr = cur._ratingRead || {};
-    const screenSolid = rr.before != null && rr.beforeStable && (rr.beforeConf ?? 0) >= 0.75;
+    const screenSolid = rateReadSolid(rr);
     if (cur.ratingBefore === prev.ratingAfter) {
       if (!prev.flags.ratingAfter) delete cur.flags.ratingBefore; // 画面読みと連鎖が一致 → 確定
     } else if (screenSolid && cur.ratingBefore === rr.before) {
